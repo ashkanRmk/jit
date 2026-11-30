@@ -20,6 +20,8 @@ Implements the post-V1 worktree manager in master-prompt §22, using native side
 - Exercised creation and opening linked worktrees in the running app, inspected Repository/context menu actions and the nested native destination picker. Reviewed real light/dark window captures (`build/qa/worktrees-{light,dark}.png`, local ignored artifacts).
 - Move/remove are disabled while that checkout is open in a Jit tab; close the tab before managing its folder. Worktree locks protect offline checkouts from pruning. Ignored files are included when a confirmed clean checkout folder is removed.
 
+Release-candidate packaging, full functional test counts, baseline snapshot limitations and publication prerequisites are recorded in the [0.1.8 verification report](../releases/v0.1.8-verification.md).
+
 ## Follow-ups
 
 The Phase 8 design also proposes per-common-directory ref-write coordination, sibling-session grouping, and branch-row occupancy badges. These remain follow-ups; current worktree mutations reuse each handle’s write gate, exact worktree snapshots, Git’s branch-occupancy protections, and filesystem-driven invalidation. Force removal is intentionally absent; commit or stash changes, unlock, and close the checkout’s tab before removing it.
