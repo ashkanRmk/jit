@@ -1,7 +1,7 @@
 # Jit — Implementation Roadmap
 
-> Status (2026-11-30): **V1 — Phases 0–7 — is implemented; the current source version is 0.1.8,
-> a test build ([notes](releases/v0.1.8.md)); there is no 1.0 release yet.** Phase 8 includes reflog/recovery,
+> Status (2026-11-30): **V1 — Phases 0–7 — is implemented; the current source version is 0.1.9,
+> a test build ([notes](releases/v0.1.9.md)); there is no 1.0 release yet.** Phase 8 includes reflog/recovery,
 > reset previews, tag management, interactive rebase, direct message editing/drop, and worktree management.
 > Worktree scope and remaining follow-ups are in the [guide](features/worktrees.md). Current limitations are in [§10](#10-current-state-and-what-remains).
 >
