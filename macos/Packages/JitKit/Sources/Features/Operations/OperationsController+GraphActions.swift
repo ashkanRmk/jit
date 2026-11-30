@@ -109,22 +109,7 @@ extension OperationsController {
     }
 
     func createWorktree(at commit: String) {
-        let panel = NSSavePanel()
-        panel.title = "Create Worktree"
-        panel.nameFieldStringValue = repositoryName + "-worktree"
-        panel.prompt = "Create"
-        guard let window = NSApp.mainWindow else { return }
-        panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let self, let path = panel.url?.path else { return }
-            Task { @MainActor in
-                let expected = await self.session.captureState()
-                if case .failure(let error) = await self.session.createWorktree(
-                    at: path, commit: commit, expected: expected)
-                {
-                    self.present(error)
-                }
-            }
-        }
+        newWorktree(commit: commit)
     }
 
     func exportPatch(_ commit: String) {

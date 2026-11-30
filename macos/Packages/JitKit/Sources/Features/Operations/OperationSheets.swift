@@ -19,6 +19,8 @@ struct OperationSheetsHost: View {
 
     @ViewBuilder private func content(_ sheet: OperationSheet) -> some View {
         switch sheet {
+        case .newWorktree(let context):
+            NewWorktreeSheet(controller: controller, context: context)
         case .tagDetails(let ref):
             TagManagementView(controller: controller, ref: ref, dismiss: controller.cancelSheet)
         case .remoteTagDelete(let name, let remote):

@@ -55,7 +55,7 @@ func testObjectID(_ digit: Character) -> ObjectID {
             Self.ref("refs/heads/main"), Self.ref("refs/remotes/origin/main"), Self.ref("refs/remotes/upstream/dev"),
         ])
         let sections = NavigatorTreeBuilder.build(refs)
-        #expect(titles(sections) == ["Local", "Remote", "Tags"])
+        #expect(titles(sections) == ["Local", "Remote", "Tags", "Worktrees"])
         #expect(titles(sections[1].children) == ["origin", "upstream"])
         #expect(titles(sections[1].children[0].children) == ["main"])
         #expect(sections[2].children.first?.kind == .note("No tags"))
@@ -63,7 +63,7 @@ func testObjectID(_ digit: Character) -> ObjectID {
 
     @Test func noRemotesHidesSectionAndUnbornShowsNote() {
         let sections = NavigatorTreeBuilder.build(Self.snapshot([]))
-        #expect(titles(sections) == ["Local", "Tags"])
+        #expect(titles(sections) == ["Local", "Tags", "Worktrees"])
         #expect(sections[0].children.first?.kind == .note("main — no commits"))
     }
 

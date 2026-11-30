@@ -321,6 +321,9 @@ public enum CommandRegistry {
             C(
                 "repo.abort", "Abort Operation…", .repository, #selector(W.abortOperation(_:)), group: 3,
                 symbol: "stop"),
+            C(
+                "repo.newWorktree", "Create Worktree…", .repository, #selector(W.createWorktree(_:)), group: 4,
+                symbol: "square.stack.3d.up", keywords: "worktree checkout branch folder"),
             C("repo.remotes", "Remotes…", .repository, #selector(W.showRemotes(_:)), group: 4, symbol: "server.rack"),
             C(
                 "repo.profileSwitcher", "Show Profile Switcher", .repository, #selector(W.showProfileSwitcher(_:)),

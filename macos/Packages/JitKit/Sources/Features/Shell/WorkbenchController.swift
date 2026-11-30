@@ -184,6 +184,7 @@ final class WorkbenchController: NSSplitViewController {
             self?.setInspectorCollapsed(false)
         }
         observeStashes(navigator: navigator)
+        observeWorktrees(navigator: navigator)
         session.loadStashes()
         operations.showWorkingDirectory = { [weak graph] in _ = graph?.selectWorkingDirectory() }
         workingDirectory.openDiff = { [weak diff, weak operations] file in
@@ -254,6 +255,19 @@ final class WorkbenchController: NSSplitViewController {
                 guard let self, let navigator else { return }
                 navigator.update(stashes: self.session.stashes)
                 self.observeStashes(navigator: navigator)
+            }
+        }
+    }
+
+    private func observeWorktrees(navigator: NavigatorViewController) {
+        navigator.update(worktrees: session.worktrees, failed: session.worktreeError != nil)
+        withObservationTracking {
+            _ = session.worktrees
+            _ = session.worktreeError
+        } onChange: { [weak self, weak navigator] in
+            Task { @MainActor in
+                guard let self, let navigator else { return }
+                self.observeWorktrees(navigator: navigator)
             }
         }
     }

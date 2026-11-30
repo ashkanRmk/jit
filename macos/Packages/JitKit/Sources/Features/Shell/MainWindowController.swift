@@ -704,6 +704,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         else { return }
         operations.sheet = .interactiveRebaseStart
     }
+    @objc public func createWorktree(_ sender: Any?) { activeOperations?.newWorktree() }
+
     @objc public func newBranch(_ sender: Any?) {
         activeOperations?.newBranch(at: "HEAD", label: activeOperations?.currentBranch ?? "HEAD")
     }
@@ -842,6 +844,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         switch menuItem.action {
         case #selector(createTagAtSelection(_:)), #selector(createAnnotatedTagAtSelection(_:)):
             return activeGraph?.selectedOID != nil
+        case #selector(createWorktree(_:)):
+            return activeOperations?.session.status?.branch.oid != nil
         case #selector(createTagAtHead(_:)): return activeOperations?.session.status?.branch.oid != nil
         case #selector(copySelectedTag(_:)), #selector(manageSelectedTag(_:)):
             return activeGraph?.hasSelectedTag == true

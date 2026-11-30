@@ -34,6 +34,8 @@ final class NavigatorViewController: NSViewController {
     private var roots: [NavigatorNode] = []
     private var refs: RefSnapshot?
     private var stashes: [StashEntry]?
+    private var worktrees: [WorktreeInfo]?
+    private var worktreeError = false
     private var expanded = Set<String>()
     private var savedExpansion: Set<String>?
     private var isRestoringExpansion = false
@@ -52,8 +54,14 @@ final class NavigatorViewController: NSViewController {
             if !values.contains(.string(Self.stashesSeenMarker)) {
                 expanded.formUnion(["section/Stashes", Self.stashesSeenMarker])
             }
+            if !expanded.contains("marker/worktrees") {
+                expanded.formUnion(["section/Worktrees", "marker/worktrees"])
+            }
         } else {
-            expanded = ["section/Local", "section/Remote", "section/Stashes", Self.stashesSeenMarker]
+            expanded = [
+                "section/Local", "section/Remote", "section/Stashes", Self.stashesSeenMarker, "section/Worktrees",
+                "marker/worktrees",
+            ]
         }
     }
 
@@ -62,12 +70,12 @@ final class NavigatorViewController: NSViewController {
 
     override func loadView() {
         let root = NSView()
-        filterField.placeholderString = "Filter branches and tags"
+        filterField.placeholderString = "Filter branches, tags and worktrees"
         filterField.translatesAutoresizingMaskIntoConstraints = false
         filterField.target = self
         filterField.action = #selector(filterChanged)
         filterField.sendsSearchStringImmediately = true
-        filterField.setAccessibilityLabel("Filter branches and tags")
+        filterField.setAccessibilityLabel("Filter branches, tags and worktrees")
 
         outline.style = .sourceList
         outline.headerView = nil
@@ -88,7 +96,7 @@ final class NavigatorViewController: NSViewController {
         outline.doubleAction = #selector(rowDoubleClicked)
         outline.menu = NSMenu()
         outline.menu?.delegate = self
-        outline.setAccessibilityLabel("Branches and tags")
+        outline.setAccessibilityLabel("Branches, tags and worktrees")
 
         let scroll = NSScrollView()
         scroll.documentView = outline
@@ -164,6 +172,13 @@ final class NavigatorViewController: NSViewController {
         rebuild()
     }
 
+    func update(worktrees: [WorktreeInfo]?, failed: Bool) {
+        guard worktrees != self.worktrees || failed != worktreeError else { return }
+        self.worktrees = worktrees
+        worktreeError = failed
+        rebuild()
+    }
+
     /// New refs from the history controller.
     func update(refs: RefSnapshot) {
         guard refs.revision != self.refs?.revision else { return }
@@ -189,14 +204,17 @@ final class NavigatorViewController: NSViewController {
     private func rebuild() {
         guard let refs else { return }
         let filter = filterField.stringValue
-        roots = NavigatorTreeBuilder.build(refs, filter: filter, stashes: stashes)
+        roots = NavigatorTreeBuilder.build(
+            refs, filter: filter, stashes: stashes, worktrees: worktrees, currentPath: tab.path,
+            worktreeError: worktreeError)
         outline.reloadData()
         if !filter.isEmpty {
             // Auto-expand everything leading to a match while filtering.
             var ids = Set<String>()
             for root in roots { ids.formUnion(root.expandableIDs { FuzzyMatch.matches(filter, $0.shortName) }) }
             isRestoringExpansion = true
-            for node in allNodes() where ids.contains(node.id) || node.kind == .section(.local) {
+            for node in allNodes()
+            where ids.contains(node.id) || node.kind == .section(.local) || node.kind == .section(.worktrees) {
                 outline.expandItem(node)
             }
             isRestoringExpansion = false
@@ -261,6 +279,10 @@ final class NavigatorViewController: NSViewController {
     @objc func rowDoubleClicked() {
         let row = outline.clickedRow
         guard row >= 0, let node = outline.item(atRow: row) as? NavigatorNode else { return }
+        if let worktree = node.worktree {
+            operations?.openWorktree(worktree)
+            return
+        }
         if let ref = node.ref, ref.kind == .local || ref.kind == .remote, let operations {
             if ref.isHead { return showInGraph(row: row) }
             operations.checkout(ref: ref)
@@ -340,6 +362,15 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
 
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? NavigatorNode else { return nil }
+        if case .worktree(let worktree, let current) = node.kind {
+            let id = NSUserInterfaceItemIdentifier("worktreeCell")
+            let cell =
+                outlineView.makeView(withIdentifier: id, owner: nil) as? WorktreeNavigatorCell
+                ?? WorktreeNavigatorCell()
+            cell.identifier = id
+            cell.configure(worktree, current: current)
+            return cell
+        }
         let id = NSUserInterfaceItemIdentifier("navigatorCell")
         let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NavigatorCellView ?? NavigatorCellView()
         cell.identifier = id
@@ -352,6 +383,7 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
                 if let ref = node.ref { self?.operations?.delete(branch: ref.shortName) }
             },
             cleanUpBranches: { [weak self] in self?.operations?.cleanUpLocalBranches() },
+            createWorktree: { [weak self] in self?.operations?.newWorktree() },
             refreshRemote: { [weak self] in
                 if case .remote(let name) = node.kind { self?.operations?.fetch(remote: name, prune: true) }
             })
@@ -363,6 +395,9 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
         // `rowHeight` follows the system's sidebar icon size.
         if case .section = (item as? NavigatorNode)?.kind {
             return outlineView.rowHeight + NavigatorOutlineView.sectionGap
+        }
+        if (item as? NavigatorNode)?.worktree != nil {
+            return outlineView.rowHeight + TypeToken.caption.lineHeight + Space.s2
         }
         return outlineView.rowHeight
     }
@@ -391,6 +426,36 @@ extension NavigatorViewController: NSMenuDelegate {
         let row = outline.clickedRow
         func item(_ title: String, _ action: @escaping () -> Void) {
             menu.addItem(ClosureMenuItem(title: title, action: action))
+        }
+        if row >= 0, let node = outline.item(atRow: row) as? NavigatorNode, let operations,
+            node.kind == .section(.worktrees) || node.id.hasPrefix("note/worktrees") || node.worktree != nil
+        {
+            if let worktree = node.worktree {
+                item("Open Worktree") { operations.openWorktree(worktree) }
+                item("Reveal in Finder") { RepositoryActions.revealInFinder(worktree.path) }
+                item("Open in Terminal") { RepositoryActions.openInTerminal(worktree.path) }
+                item("Copy Path") { Pasteboard.copy(worktree.path) }
+                menu.addItem(.separator())
+                if !worktree.isMain {
+                    item(worktree.locked == nil ? "Lock Worktree" : "Unlock Worktree") {
+                        operations.lockWorktree(worktree)
+                    }
+                    if worktree.locked == nil {
+                        let isOpen = operations.worktreeIsOpen(worktree)
+                        let move = ClosureMenuItem(title: "Move Worktree…") { operations.moveWorktree(worktree) }
+                        let remove = ClosureMenuItem(title: "Remove Worktree…") { operations.removeWorktree(worktree) }
+                        move.isEnabled = !isOpen
+                        remove.isEnabled = !isOpen
+                        if isOpen { move.toolTip = "Close this worktree’s tab first."; remove.toolTip = move.toolTip }
+                        menu.addItem(move); menu.addItem(remove)
+                    }
+                    menu.addItem(.separator())
+                }
+            }
+            item("Create Worktree…") { operations.newWorktree() }
+            item("Refresh Worktrees") { operations.session.loadWorktrees() }
+            item("Prune Missing Worktrees…") { operations.pruneWorktrees() }
+            return
         }
         if row >= 0, let node = outline.item(atRow: row) as? NavigatorNode, let stash = node.stash, let operations {
             item("Apply \(stash.name)") { operations.apply(stash, pop: false) }
@@ -636,6 +701,13 @@ final class NavigatorCellView: NSTableCellView {
     /// Section rows keep clear of the system's show / hide chevron at their trailing edge.
     private lazy var badgeTrailing = badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Space.s4)
 
+    private lazy var titleToDot = dot.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: Space.s3)
+    private lazy var pinToDot = pin.leadingAnchor.constraint(
+        greaterThanOrEqualTo: dot.trailingAnchor, constant: Space.s3)
+    private lazy var badgeToPin = badge.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: Space.s2)
+    private lazy var titleToBadge = badge.leadingAnchor.constraint(
+        greaterThanOrEqualTo: title.trailingAnchor, constant: Space.s3)
+
     init() {
         super.init(frame: .zero)
         pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
@@ -670,13 +742,13 @@ final class NavigatorCellView: NSTableCellView {
             sectionOffset,
             icon.widthAnchor.constraint(equalToConstant: IconSize.md),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Space.s3),
-            dot.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: Space.s3),
+            titleToDot,
             dot.centerYAnchor.constraint(equalTo: centerYAnchor),
             dot.widthAnchor.constraint(equalToConstant: 6),
             dot.heightAnchor.constraint(equalToConstant: 6),
-            pin.leadingAnchor.constraint(greaterThanOrEqualTo: dot.trailingAnchor, constant: Space.s3),
+            pinToDot,
             pin.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badge.leadingAnchor.constraint(equalTo: pin.trailingAnchor, constant: Space.s2),
+            badgeToPin,
             badgeTrailing,
             badge.centerYAnchor.constraint(equalTo: title.centerYAnchor),
         ])
@@ -690,8 +762,16 @@ final class NavigatorCellView: NSTableCellView {
     func configure(
         _ node: NavigatorNode, pinned: Bool, canCreateTag: Bool = true, createTag: (() -> Void)? = nil,
         canDelete: Bool = false, deleteBranch: (() -> Void)? = nil,
-        cleanUpBranches: (() -> Void)? = nil, refreshRemote: (() -> Void)? = nil
+        cleanUpBranches: (() -> Void)? = nil, createWorktree: (() -> Void)? = nil, refreshRemote: (() -> Void)? = nil
     ) {
+        let worktreeHeader = node.kind == .section(.worktrees)
+        titleToBadge.isActive = false
+        NSLayoutConstraint.deactivate([titleToDot, pinToDot, badgeToPin])
+        if worktreeHeader {
+            titleToBadge.isActive = true
+        } else {
+            NSLayoutConstraint.activate([titleToDot, pinToDot, badgeToPin])
+        }
         self.createTag = nil
         addTag.isHidden = true
         addTag.isEnabled = true
@@ -701,6 +781,10 @@ final class NavigatorCellView: NSTableCellView {
             self.createTag = createTag
             addTag.isHidden = false
             addTag.isEnabled = canCreateTag
+        } else if node.kind == .section(.worktrees) {
+            self.createTag = createWorktree
+            addTag.isHidden = false
+            actionLabel = "Create Worktree…"
         } else if node.kind == .section(.local) || node.kind == .section(.remote) {
             self.createTag = cleanUpBranches
             addTag.isHidden = cleanUpBranches == nil
@@ -752,6 +836,8 @@ final class NavigatorCellView: NSTableCellView {
             title.stringValue = DisplayText.sanitize(node.title)
             icon.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
             setAccessibilityLabel("Folder \(node.title)")
+        case .worktree:
+            break  // WorktreeNavigatorCell renders checkout rows.
         case .stash(let entry):
             title.stringValue = DisplayText.sanitize(entry.message)
             icon.image = NSImage(systemSymbolName: "tray", accessibilityDescription: nil)
@@ -814,6 +900,7 @@ extension NavigatorNode.Section {
         case .remote: "cloud"
         case .tags: "tag"
         case .stashes: "tray.full"
+        case .worktrees: "square.stack.3d.up"
         }
     }
 }

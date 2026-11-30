@@ -14,6 +14,7 @@ final class NavigatorNode {
         case note(String)
         /// A `stash@{n}` entry (P4.16).
         case stash(StashEntry)
+        case worktree(WorktreeInfo, current: Bool)
     }
 
     enum Section: String, CaseIterable {
@@ -21,6 +22,7 @@ final class NavigatorNode {
         case remote = "Remote"
         case tags = "Tags"
         case stashes = "Stashes"
+        case worktrees = "Worktrees"
     }
 
     let kind: Kind
@@ -47,11 +49,16 @@ final class NavigatorNode {
         return nil
     }
 
+    var worktree: WorktreeInfo? {
+        if case .worktree(let worktree, _) = kind { return worktree }
+        return nil
+    }
+
     var isExpandable: Bool { !children.isEmpty }
 
     /// Number of refs below (section headers show it).
     var refCount: Int {
-        if ref != nil || stash != nil { return 1 }
+        if ref != nil || stash != nil || worktree != nil { return 1 }
         return children.reduce(0) { $0 + $1.refCount }
     }
 
@@ -74,7 +81,10 @@ final class NavigatorNode {
 enum NavigatorTreeBuilder {
     /// - Parameter filter: fuzzy subsequence over short names; empty keeps everything.
     /// - Parameter stashes: shown as a "Stashes" section once loaded (`nil` hides it).
-    static func build(_ refs: RefSnapshot, filter: String = "", stashes: [StashEntry]? = nil) -> [NavigatorNode] {
+    static func build(
+        _ refs: RefSnapshot, filter: String = "", stashes: [StashEntry]? = nil, worktrees: [WorktreeInfo]? = nil,
+        currentPath: String? = nil, worktreeError: Bool = false
+    ) -> [NavigatorNode] {
         let keep: (GitRef) -> Bool = { filter.isEmpty || FuzzyMatch.matches(filter, $0.shortName) }
         var sections: [NavigatorNode] = []
 
@@ -130,6 +140,33 @@ enum NavigatorTreeBuilder {
                     NavigatorNode(kind: .section(.stashes), title: "Stashes", id: "section/Stashes", children: children)
                 )
             }
+        }
+        var worktreeChildren = (worktrees ?? []).filter {
+            filter.isEmpty || FuzzyMatch.matches(filter, $0.name) || FuzzyMatch.matches(filter, $0.branchLabel)
+                || FuzzyMatch.matches(filter, $0.path)
+        }.map { worktree in
+            NavigatorNode(
+                kind: .worktree(
+                    worktree,
+                    current: currentPath.map {
+                        URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+                            == URL(fileURLWithPath: worktree.path).resolvingSymlinksInPath().path
+                    } ?? false),
+                title: worktree.name, id: "worktree/\(worktree.path)")
+        }
+        if worktreeError {
+            worktreeChildren.append(
+                NavigatorNode(
+                    kind: .note("Couldn’t load worktrees — Refresh to retry"), title: "", id: "note/worktrees-error"))
+        } else if worktrees == nil, filter.isEmpty {
+            worktreeChildren.append(
+                NavigatorNode(kind: .note("Loading worktrees…"), title: "", id: "note/worktrees-loading"))
+        }
+        if !worktreeChildren.isEmpty || filter.isEmpty {
+            sections.append(
+                NavigatorNode(
+                    kind: .section(.worktrees), title: "Worktrees", id: "section/Worktrees", children: worktreeChildren)
+            )
         }
         return sections
     }

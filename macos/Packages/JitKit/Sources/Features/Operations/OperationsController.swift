@@ -6,6 +6,7 @@ import Services
 /// A sheet the repository's operations present (design §3.2–§3.7). One at a time, window-modal.
 enum OperationSheet: Identifiable {
     case confirm(ConfirmationRequest)
+    case newWorktree(WorktreeCreationContext)
     case reset(commit: String, mode: ResetMode)
     case tagDetails(GitRef)
     case remoteTagDelete(name: String, remote: String)
@@ -35,6 +36,7 @@ enum OperationSheet: Identifiable {
         switch self {
         case .tagDetails(let ref): "tag-details-\(ref.fullName)-\(ref.object)"
         case .remoteTagDelete(let name, let remote): "delete-tag-\(remote)-\(name)"
+        case .newWorktree(let context): "worktree-\(context.id)"
         case .reset(let commit, let mode): "reset-\(mode.rawValue)-\(commit)"
         case .confirm(let request): "confirm-\(request.id)"
         case .error(let error): "error-\(error.title)"
