@@ -44,17 +44,27 @@ struct RepositoryDiscovery {
             ],
             in: path
         )
-        guard layout.count == 4 else {
+        guard layout.count >= 4 else {
             throw .internalError(summary: "Git returned an unexpected repository layout.")
         }
-        let gitDirectory = layout[0]
-        let commonDirectory = layout[1]
-        let isBare = layout[2] == "true"
-        let insideWorkTree = layout[3] == "true"
+        // rev-parse paths are newline-terminated, not escaped. Preserve embedded newlines by
+        // reading each path individually only when the batched layout has extra lines.
+        let gitDirectory: String
+        let commonDirectory: String
+        if layout.count == 4 {
+            gitDirectory = layout[0]
+            commonDirectory = layout[1]
+        } else {
+            gitDirectory = try await pathValue(["rev-parse", "--absolute-git-dir"], in: path)
+            commonDirectory = try await pathValue(
+                ["rev-parse", "--path-format=absolute", "--git-common-dir"], in: path)
+        }
+        let isBare = layout[layout.count - 2] == "true"
+        let insideWorkTree = layout[layout.count - 1] == "true"
 
         var topLevel: String?
         if insideWorkTree {
-            topLevel = try await lines(["rev-parse", "--path-format=absolute", "--show-toplevel"], in: path).first
+            topLevel = try await pathValue(["rev-parse", "--path-format=absolute", "--show-toplevel"], in: path)
         } else if !isBare, (gitDirectory as NSString).lastPathComponent == ".git" {
             // The user picked the `.git` folder itself; report its working tree.
             topLevel = (gitDirectory as NSString).deletingLastPathComponent
@@ -83,6 +93,12 @@ struct RepositoryDiscovery {
         }
         guard let sha else { throw .internalError(summary: "Git couldn't resolve HEAD in this repository.") }
         return .detached(commit: sha)
+    }
+
+    private func pathValue(_ arguments: [String], in path: String) async throws(GitCoreError) -> String {
+        var bytes = try await run(arguments, in: path, accepted: [0]).stdout
+        if bytes.last == 0x0A { bytes.removeLast() }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     private func lines(_ arguments: [String], in path: String) async throws(GitCoreError) -> [String] {
