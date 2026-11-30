@@ -170,6 +170,11 @@ confirmation:
   commits use the dotted "simplified" style.
 
 ### 3.8 Worktree manager (`worktrees`)
+
+0.1.8 implements the sidebar manager and safe non-force operations described in the
+[current guide](../../features/worktrees.md). The broader design below includes remaining dirty-state,
+occupancy-badge and shared-writer follow-ups; it is not a list of shipped capabilities.
+
 - **Sidebar section "Worktrees"** (§4.3): path (abbreviated with `~`), branch or detached SHA, locked /
   prunable / dirty badges. The current worktree is marked.
 - **Add worktree:** sheet with path chooser (NSSavePanel-style for a new folder), *New branch* /

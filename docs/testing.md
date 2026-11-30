@@ -16,6 +16,15 @@ How Jit is tested, and how to run, record and re-baseline each suite. Rules: rea
 | Benchmark tooling | `python3 -m unittest discover -s scripts/benchmarks/tests` | `results.py` parse/compare. |
 | Rig (enterprise) | `JIT_RIG=1 swift test … --filter "Rig\|Diagnostics"` | needs `scripts/testing/enterprise-rig/up.sh`. |
 
+## Worktree management
+
+Run `scripts/build/test-core.sh --filter 'Worktree|worktreeListFollows|RepositoryDiscoveryPathTests|FSEventClassifierTests'`.
+Real repositories cover new/existing/detached creation, occupied-branch refusal, whitespace/newline paths,
+bare repositories, lock/unlock, move, dirty/untracked preservation, main/current protection, confirmation
+and stale-snapshot refusal, pruning with offline locks, sidebar filtering and tab reuse. A real FSEvents
+session verifies external registration/lock/removal and reactivation refresh. Native checks include the
+creation sheet, destination picker, Repository/context menus, opening tabs and both appearances.
+
 ## Signed in-app updates
 
 Run the package tests with `scripts/build/test-core.sh --filter UpdateTests`. Coverage includes a missing

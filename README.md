@@ -42,6 +42,9 @@ CI dashboards remain on your Git hosting service.
   and clean up old branches.
 - **Resolve conflicts and recover work.** Use a visual conflict resolver, find lost commits, and
   review resets before applying them.
+- **Work on branches in separate folders.** Create and manage worktrees from the sidebar, open each
+  checkout in a tab, and move, lock, or safely remove it. Missing registrations can be pruned. See the
+  [worktree guide](docs/features/worktrees.md) and [0.1.8 release notes](docs/releases/v0.1.8.md).
 - **Keep projects and accounts organized.** Open repositories in tabs, manage tags, and switch between
   work and personal profiles. Connect to GitHub and GitLab using SSH keys or personal access tokens.
 

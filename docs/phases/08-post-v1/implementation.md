@@ -25,7 +25,7 @@
 | `rebase-interactive` | `reflog`; helper binary from P5 (ADR-0016) |
 | `commit-surgery` | `rebase-interactive` |
 | `history-filters` | — |
-| `worktrees` | — |
+| `worktrees` | 0.1.8: sidebar, create/open/move/lock/remove/prune; shared-writer and branch-occupancy presentation follow-ups remain ([guide](../../features/worktrees.md)) |
 | `patches` | — |
 | `remotes` | — |
 | `branch-history` | `rebase-interactive`, `reflog` |
@@ -168,7 +168,11 @@ Status: Edit Message and Drop Commit implemented locally/unreleased. [Report](pr
 
 ### Epic `worktrees` — Worktree manager
 
-**P8.worktrees.1 — Core + session model (ADR-0053)**
+Delivered scope (0.1.8): [worktree guide](../../features/worktrees.md). The items below are the broader
+planned epic; `CommonDirGroup`, per-common-dir ref-write coordination, occupancy badges and force-removal
+support are not implemented by this release. Current removal safely refuses dirty worktrees.
+
+**P8.worktrees.1 — Core + session model (proposed ADR-0053)**
 - Tasks: porcelain parser; add/remove/lock/unlock/prune; `CommonDirGroup` invalidation; per-common-dir ref-write lock.
 - Tests: `worktreeListParsesLockedPrunableDetached`, `worktreeAddNewBranch`,
   `worktreeRemoveDirtyRequiresForce`, `refChangeInOneWorktreeInvalidatesSiblingSession`,

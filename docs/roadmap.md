@@ -1,7 +1,9 @@
 # Jit — Implementation Roadmap
 
-> Status (2026-11-18): **V1 — Phases 0–7 — is implemented and merged to `main`; the current version is 0.0.8, a
-> test build ([notes](releases/v0.0.8.md)); there is no 1.0 release yet.** Phase 8 reflog/recovery (0.0.7) and reset previews/keep/stash-first (0.0.8) are merged to `main`; see the [reset report](phases/08-post-v1/progress-reset.md). What is still open is in [§10](#10-current-state-and-what-remains).
+> Status (2026-11-30): **V1 — Phases 0–7 — is implemented; the current source version is 0.1.8,
+> a test build ([notes](releases/v0.1.8.md)); there is no 1.0 release yet.** Phase 8 includes reflog/recovery,
+> reset previews, tag management, interactive rebase, direct message editing/drop, and worktree management.
+> Worktree scope and remaining follow-ups are in the [guide](features/worktrees.md). Current limitations are in [§10](#10-current-state-and-what-remains).
 >
 > | Phase | State | Report |
 > |---|---|---|
@@ -13,7 +15,7 @@
 > | 5 Profiles & providers | implemented | [`progress.md`](phases/05-profiles-and-providers/progress.md) |
 > | 6 Polish & performance | implemented with carry-overs | [`progress.md`](phases/06-polish-and-performance/progress.md) |
 > | 7 Packaging & release | implemented with carry-overs — ad-hoc signed, not notarized (owner decision 2026-11-10, ADR-0049 addendum) | [`progress.md`](phases/07-packaging-and-release/progress.md) |
-> | 8 Post-V1 | reflog/recovery (0.0.7) and reset (0.0.8) implemented; other epics planned | [`design.md`](phases/08-post-v1/design.md) |
+> | 8 Post-V1 | reflog, reset, tags, interactive rebase, message editing/drop and worktree management implemented; further epics planned | [`design.md`](phases/08-post-v1/design.md) |
 >
 > Each phase folder under [`docs/phases/`](phases/) holds a design doc, an implementation plan and a kickoff prompt.
 > The source requirements are in [`docs/master-prompt.md`](master-prompt.md); section references
@@ -343,7 +345,7 @@ and diff when switching commits or files, Esc closing the diff from the file lis
 sideways scrolling in side-by-side diffs. Details and what was verified: [`releases/v0.0.5.md`](releases/v0.0.5.md).
 
 **Release (owner)**
-- Releases are 0.0.x test builds published as GitHub pre-releases; no 1.0 release is planned yet.
+- Releases are 0.x test builds published as GitHub pre-releases; no 1.0 release is planned yet.
 - Get CI green on `main`: the latest run did not start (GitHub Actions billing / spending limit), and the run
   before it failed the advisory performance gate. The gate was relaxed to 4× in `e99efe6`; that is unverified in CI.
 
@@ -376,6 +378,7 @@ validated editor, private prepared messages, restart-safe continuation and expli
 Direct Edit Message and Drop Commit are implemented locally/unreleased using this engine plus a
 message-only HEAD amend ([report](phases/08-post-v1/progress-commit-surgery.md), ADR-0063). Move,
 squash/fixup and split actions remain planned. Next: additional history filtering or the next surgery slice.
+Worktree management is included in the 0.1.8 source ([guide](features/worktrees.md)): sidebar listing, branch/detached creation, tab opening, move, lock/unlock, safe removal and stale registration pruning.
 The original suggested order for the independent epics was reflog → reset → tags →
 interactive rebase → commit surgery → history filters → worktrees → patches → remotes → branch history →
 signing → submodules → LFS. Update checks and the change-log sheet shipped in 0.0.5 (ADR-0051).

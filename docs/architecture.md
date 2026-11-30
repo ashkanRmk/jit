@@ -245,3 +245,16 @@ existing sequencer. Generic non-Jit rebases keep their original continuation beh
 identified from Git's `amend` file. Progress reads `msgnum`/`end` only on stderr events and uses the
 existing throttled progress sink. Cleanup follows completion/abort, and the existing journal captures
 previous refs. No polling, network calls or global Git configuration changes are introduced.
+
+## Worktree management (0.1.8)
+
+`GitCore/Worktrees/Worktree.swift` reads NUL-delimited `git worktree list --porcelain -z` records.
+Creation validates a repository state token inside `performExclusive`; management revalidates the exact
+worktree record, and pruning revalidates the entire prepared list. Removal/pruning require specific
+confirmation tokens. Git handles branch occupancy and dirty/untracked/submodule refusal without force.
+
+`RepositorySession` owns the visible list and load errors. Operations, activation and filesystem events
+refresh it; private index events in sibling worktrees are ignored. Each checkout remains a separate
+repository tab. The AppKit navigator uses stable path identities and compact folder/branch rows, while
+SwiftUI hosts creation and shared confirmation sheets. See the [worktree guide](features/worktrees.md)
+for current behavior and the shared-writer/occupancy follow-ups in the broader Phase 8 design.
