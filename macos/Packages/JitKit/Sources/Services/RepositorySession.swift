@@ -73,6 +73,9 @@ public final class RepositorySession {
     /// `stash@{n}` entries, newest first; `nil` until first requested (lazy, design §3.11).
     public internal(set) var stashes: [StashEntry]?
     @ObservationIgnored var operationStateTask: Task<Void, Never>?
+    public internal(set) var worktrees: [WorktreeInfo]?
+    public internal(set) var worktreeError: GitCoreError?
+    @ObservationIgnored var worktreeTask: Task<Void, Never>?
     @ObservationIgnored var stashTask: Task<Void, Never>?
 
     public internal(set) var recoveryPoints: [RecoveryPoint] = []
@@ -141,6 +144,7 @@ public final class RepositorySession {
             scheduleRefresh(InvalidationKind.allCases, reason: .activation)
             history?.activate()
             loadStashes()
+            loadWorktrees()
         }
     }
 
@@ -151,6 +155,7 @@ public final class RepositorySession {
             stopWatching()
             loadTask?.cancel()
             loadTask = nil
+            worktreeTask?.cancel(); worktreeTask = nil
             stashTask?.cancel()
             stashTask = nil
             cancelRefresh()
@@ -172,6 +177,7 @@ public final class RepositorySession {
         stopWatching()
         loadTask?.cancel()
         loadTask = nil
+        worktreeTask?.cancel(); worktreeTask = nil
         stashTask?.cancel()
         stashTask = nil
         cancelRefresh()
@@ -195,6 +201,7 @@ public final class RepositorySession {
             scheduleRefresh(InvalidationKind.allCases, reason: .user)
             history?.refsMayHaveChanged()
             loadStashes()
+            loadWorktrees()
         }
     }
 
@@ -321,6 +328,7 @@ public final class RepositorySession {
                 self.lifecycle = .active
                 // Requests made before the handle existed (stash list for the command bar) run now.
                 self.loadStashes()
+                self.loadWorktrees()
                 self.loadTask = nil
             } catch .cancelled {
                 return
@@ -445,6 +453,7 @@ public final class RepositorySession {
         if !batch.kinds.isDisjoint(with: [.refs, .head]) { history?.refsMayHaveChanged() }
         if !batch.kinds.isDisjoint(with: [.operationState, .index, .head]) { refreshOperationState() }
         if batch.kinds.contains(.refs) { loadStashes() }
+        if !batch.kinds.isDisjoint(with: [.config, .head, .refs]) { loadWorktrees() }
     }
 }
 

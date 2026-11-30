@@ -43,6 +43,7 @@ extension RepositorySession {
         scheduleRefresh(refresh, reason: .user)
         if !refresh.isDisjoint(with: [.refs, .head]) { history?.refsMayHaveChanged() }
         refreshOperationState()
+        loadWorktrees()
         if refresh.contains(.refs) { loadStashes() }
     }
 

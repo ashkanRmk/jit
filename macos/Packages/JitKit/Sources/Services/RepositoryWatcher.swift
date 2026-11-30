@@ -103,8 +103,13 @@ public enum FSEventClassifier {
             return .invalidate([.operationState])
         // `info/exclude` changes what counts as untracked; submodule git dirs change submodule state.
         case "info", "modules": return .invalidate([.worktree])
-        // Other worktrees' private state.
-        case "worktrees": return isCommonOnly ? .ignore : .invalidate([.worktree])
+        // Worktree registrations, locks and HEADs change the navigator. Ignore other private state.
+        case "worktrees":
+            let parts = relative.split(separator: "/")
+            if parts.count <= 2 || ["HEAD", "locked", "gitdir", "commondir"].contains(String(parts[2])) {
+                return .invalidate([.config])
+            }
+            return .ignore
         default: return .ignore
         }
     }

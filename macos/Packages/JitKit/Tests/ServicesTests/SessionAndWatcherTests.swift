@@ -58,6 +58,9 @@ import Testing
         #expect(classify("/main/.git/worktrees/wt", linked) == .invalidate(FSEventClassifier.gitDirectoryLevel))
         #expect(classify("/main/.git/worktrees/wt/index", linked) == .invalidate([.index]))
         #expect(classify("/main/.git/worktrees/other/index", linked) == .ignore)
+        #expect(classify("/main/.git/worktrees/other/HEAD", linked) == .invalidate([.config]))
+        #expect(classify("/main/.git/worktrees/other/locked", linked) == .invalidate([.config]))
+        #expect(classify("/main/.git/worktrees", linked) == .invalidate([.config]))
         #expect(classify("/main/.git/refs/heads", linked) == .invalidate([.refs]))
         #expect(classify("/main/.git/objects/aa", linked) == .ignore)
         #expect(classify("/wt/file.txt", linked) == .invalidate([.worktree]))
@@ -100,6 +103,27 @@ import Testing
             try await Task.sleep(for: .milliseconds(20))
         }
         return condition()
+    }
+
+    @Test func worktreeListFollowsExternalRegistrationAndLockChanges() async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await repository(sandbox)
+        let session = RepositorySession(path: repo.path, engine: sandbox.engine)
+        defer { session.close() }
+        session.activate()
+        #expect(try await waitUntil { session.worktrees?.count == 1 && session.isWatching })
+        let linked = sandbox.root + "/linked"
+        try await repo.git("worktree", "add", "--detach", "--", linked)
+        #expect(try await waitUntil { session.worktrees?.count == 2 })
+        try await repo.git("worktree", "lock", "--reason", "Keep offline", "--", linked)
+        #expect(try await waitUntil { session.worktrees?.last?.locked == "Keep offline" })
+        session.deactivate()
+        try await repo.git("worktree", "unlock", "--", linked)
+        session.activate()
+        #expect(try await waitUntil { session.worktrees?.last?.locked == nil })
+        try await repo.git("worktree", "remove", "--", linked)
+        #expect(try await waitUntil { session.worktrees?.count == 1 })
+        #expect(session.worktreeError == nil)
     }
 
     @Test func testLifecycleTransitions() async throws {
