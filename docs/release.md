@@ -2,9 +2,12 @@
 
 Jit is **free** and distributed as an ad-hoc-signed DMG. The Apple Developer ID and notarization steps
 remain available separately. Starting with **0.1.3**, Jit uses Ed25519 signatures for in-app updates.
-[0.1.3 notes](releases/v0.1.3.md) · [0.1.2 notes](releases/v0.1.2.md)
+[0.1.8 notes](releases/v0.1.8.md) · [0.1.7 notes](releases/v0.1.7.md) · [0.1.3 notes](releases/v0.1.3.md)
 
-Earlier builds include [`0.1.1`](releases/v0.1.1.md),
+Current source: **0.1.8 (18)**. Publication requires the final DMG’s signed manifest files.
+
+Earlier builds include [`0.1.2`](releases/v0.1.2.md),
+[`0.1.1`](releases/v0.1.1.md),
 [`0.1.0`](releases/v0.1.0.md),
 [`0.0.9`](releases/v0.0.9.md),
 [`0.0.8`](releases/v0.0.8.md),
@@ -51,7 +54,7 @@ Change the version **only** in `macos/App/Config/Version.xcconfig` (`MARKETING_V
 `CURRENT_PROJECT_VERSION` for every distributed build), commit, then:
 
 ```bash
-scripts/release/release.sh --version 0.1.3 --adhoc  # free test-build distribution
+scripts/release/release.sh --version 0.1.8 --adhoc  # free test-build distribution
 scripts/release/release.sh --from-step 07           # resume, e.g. after a notarization failure
 ```
 
@@ -89,11 +92,11 @@ After packaging and validation, transfer the **exact final DMG** and the signing
 machine. Sign only after all packaging, code signing, and any notarization or stapling are complete.
 
 ```bash
-scripts/release/update-signing.sh sign 0.1.3 /path/to/Jit-0.1.3.dmg /path/to/jit-update-key.pem
+scripts/release/update-signing.sh sign 0.1.8 /path/to/Jit-0.1.8.dmg /path/to/jit-update-key.pem
 ```
 
-Return only `Jit-0.1.3.dmg.manifest` and `Jit-0.1.3.dmg.manifest.sig` to the build machine, alongside the
-original DMG in `build/release/0.1.3/`. Run `scripts/release/10-prepare-publish.sh`. It checks that the DMG
+Return only `Jit-0.1.8.dmg.manifest` and `Jit-0.1.8.dmg.manifest.sig` to the build machine, alongside the
+original DMG in `build/release/0.1.8/`. Run `scripts/release/10-prepare-publish.sh`. It checks that the DMG
 still matches the validation report and that the manifest and signature match the configured public key.
 Tests and local release rehearsals use disposable keys. A public release uses the owner's offline key.
 
@@ -113,7 +116,7 @@ For the initial manual install, get the public key from the maintainer over a tr
 the downloaded DMG and its two manifest files before opening it.
 
 ```bash
-scripts/release/update-signing.sh verify 0.1.3 /path/to/Jit-0.1.3.dmg "$JIT_UPDATE_PUBLIC_KEY"
+scripts/release/update-signing.sh verify 0.1.8 /path/to/Jit-0.1.8.dmg "$JIT_UPDATE_PUBLIC_KEY"
 ```
 
 ### Website (mandatory after every release)
