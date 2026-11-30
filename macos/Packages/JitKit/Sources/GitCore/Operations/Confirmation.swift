@@ -17,6 +17,8 @@ public enum DestructiveAction: Sendable, Hashable {
     case abortOperation
     case resolveConflict(path: String, choice: String)
     case dropStash(index: Int, oid: String)
+    case removeWorktree(WorktreeInfo)
+    case pruneWorktrees([WorktreeInfo])
     case clearStashes
     case discardForSwitch(paths: [String])
 }

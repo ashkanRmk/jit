@@ -85,15 +85,9 @@ extension RepositoryHandle {
     }
 
     public func createWorktree(at path: String, commit: String, expected: RepoStateToken?) async throws(GitCoreError) {
-        try Self.requireObjectID(commit)
-        let (engine, directory, gitDirectory) = (gitEngine, workingDirectory, info.gitDirectory)
-        try await performExclusive("Create worktree", invalidating: [.refs, .config]) { () throws(GitCoreError) in
-            try await Self.ensureCurrent(expected, engine: engine, in: directory, gitDirectory: gitDirectory)
-            _ = try await Self.runClassified(
-                GitCommand(
-                    ["worktree", "add", "--detach", "--", path, commit],
-                    in: directory, kind: .write), engine: engine, gitDirectory: gitDirectory)
-        }
+        let state: RepoStateToken
+        if let expected { state = expected } else { state = try await captureState() }
+        try await addWorktree(at: path, source: .detached(commit), expected: state)
     }
 
 }

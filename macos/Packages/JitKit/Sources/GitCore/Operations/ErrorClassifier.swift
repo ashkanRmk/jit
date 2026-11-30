@@ -143,6 +143,7 @@ public enum GitErrorClassifier {
             || lower.contains("cannot rebase: you have unstaged changes")
             || lower.contains("your index contains uncommitted changes")
             || lower.contains("cannot pull with rebase: you have unstaged changes")
+            || lower.contains("contains modified or untracked files")
         {
             return make(.dirtyWorkingTree, "The working tree has uncommitted changes.")
         }
