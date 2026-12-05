@@ -5,13 +5,23 @@
   </picture>
 </h1>
 
-A free, lightweight Git app for Mac. See your project’s history, review changes, and manage branches
-in a clear, native macOS interface.
+A free, lightweight, native Git client for macOS. Visualize your Git history, review changes,
+and manage branches in a familiar Mac interface.
+
+**~11 MB · Open source · Git included · No account or telemetry**
 
 **[Download Jit](https://github.com/ashkanRmk/jit/releases)** · **[Website](https://ashkanrmk.github.io/jit/)**
 
 Requires **macOS 26 or later** and a Mac with **Apple silicon (M1 or newer)**.
 Jit is currently available as an early test build.
+
+## Quick Start
+
+1. [Download the newest test build](https://github.com/ashkanRmk/jit/releases) — choose the `Jit-<version>.dmg` asset.
+2. Open the DMG, drag Jit into Applications, and launch it.
+3. Open or clone a repository and explore its visual commit graph.
+
+Git is already included. If macOS blocks the first launch, see [installation instructions](#download-and-install).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/graph-dark.webp">
