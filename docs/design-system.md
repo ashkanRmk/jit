@@ -175,6 +175,7 @@ picture of the right size that starts between two pixels is spread over both. Us
 | Content of a `List` row | `zoomedListRow()` |
 | Content of a sheet or popover | `outsideWorkspaceZoom()` |
 | AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` (never the image view inside SwiftUI: endless layout) |
+| AppKit symbol button | `PixelAlignedSymbolButton` |
 | AppKit rows, cells and self-drawing views | `PixelAlignedTableRowView`, `PixelAlignedTableCellView`, `PixelAlignedView` |
 | Shapes and pictures in the graph | `GraphPixels`; pictures are rendered at the size they have on the display |
 

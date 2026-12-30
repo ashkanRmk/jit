@@ -69,6 +69,8 @@ enum SharpnessAudit {
 
     private static func softness(of layer: CALayer, in root: NSView, window: NSWindow, owner: String) -> SoftLayer? {
         guard layer.contents != nil, layer.bounds.width > 0, layer.bounds.height > 0,
+            // The outline of a system glass panel: a shape evaluated for each pixel, not a bitmap (macOS 26).
+            String(describing: type(of: layer)) != "CASDFElementLayer",
             // A nine-part image is stretched on purpose (shadows, scroller tracks).
             layer.contentsCenter == CGRect(x: 0, y: 0, width: 1, height: 1), let top = root.layer
         else { return nil }

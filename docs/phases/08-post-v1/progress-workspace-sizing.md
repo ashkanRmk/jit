@@ -186,6 +186,10 @@ positions and scrolled lists, it reported about 3,000 findings on the screens it
 - **Segmented pickers, menus, text fields** place their labels on whole points of their own, so they are drawn
   unmagnified in the nearest system control size with a zoomed font (`zoomedControl()`). They no longer grow by
   exactly the zoom factor. The menu icons that failed `SharpnessTests` on macOS 26 are drawn this way too.
+- **macOS 26 only** (found by CI): the system's button places its symbol between two pixels, so the sidebar's
+  action buttons use `PixelAlignedSymbolButton`; and SwiftUI leaves some list rows where the previous zoom put
+  them, so `ScrollPixelAligner` checks the rows after a zoom change. The outline of the system's glass panels
+  (`CASDFElementLayer`) is a shape and not a bitmap; the audit skips it.
 - **Operation messages** were squashed horizontally at every zoom but 100%.
 
 Checked on a 1× and a 2× display. In the running app at 125% on the 1× display, the contrast between

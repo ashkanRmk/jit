@@ -22,6 +22,29 @@ import Testing
         view.subviews.flatMap { ($0 as? T).map { [$0] } ?? [] + descendants(of: $0, as: type) }
     }
 
+    @Test func symbolButtonTakesClicksOnItsSymbol() {
+        final class Target: NSObject {
+            var clicks = 0
+            @objc func clicked() { clicks += 1 }
+        }
+        let target = Target()
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let button = PixelAlignedSymbolButton()
+        button.symbolImage = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        button.target = target
+        button.action = #selector(Target.clicked)
+        button.frame = NSRect(x: 40, y: 40, width: 20, height: 20)
+        content.addSubview(button)
+        content.layoutSubtreeIfNeeded()
+        #expect(content.hitTest(NSPoint(x: 50, y: 50)) === button)
+        #expect(content.hitTest(NSPoint(x: 10, y: 10)) === content)
+        button.performClick(nil)
+        #expect(target.clicks == 1)
+        button.isEnabled = false
+        button.performClick(nil)
+        #expect(target.clicks == 1)
+    }
+
     @Test func lengthsBecomeWholeDevicePixelsUnderMagnification() throws {
         _ = NSApplication.shared
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))

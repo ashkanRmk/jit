@@ -148,6 +148,37 @@ import Testing
         }
     }
 
+    /// SwiftUI on macOS 26 can leave a row where the previous zoom level put it.
+    @Test func rowsLeftBetweenPixelsAreAlignedAfterAZoomChange() async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await Self.repository(sandbox)
+        try repo.write("code.swift", "let changed = true\n")
+        try repo.write("untracked.txt", "new\n")
+        let stage = try Stage(sandbox)
+        defer { stage.controller.close() }
+        let workbench = try await stage.open(repo)
+        let graph = try #require(workbench.graph)
+        await Self.settled { graph.selectWorkingDirectory() }
+        let changes = try #require(workbench.inspectorModel.workingDirectory)
+        await Self.settled { !changes.list.unstaged.isEmpty }
+        await ClosedTabDeallocatesTests.spin(400)
+        func rows(_ view: NSView) -> [NSTableRowView] {
+            guard let table = view as? NSTableView, !(table is NavigatorOutlineView), !(table is GraphTableView) else {
+                return view.subviews.flatMap(rows)
+            }
+            var found: [NSTableRowView] = []
+            table.enumerateAvailableRowViews { row, _ in found.append(row) }
+            return found
+        }
+        let content = try #require(stage.window.contentView)
+        let row = try #require(rows(content).last)
+        row.setFrameOrigin(NSPoint(x: row.frame.minX, y: row.frame.minY + 0.444))
+        stage.viewport.aligner.alignAll()
+        await ClosedTabDeallocatesTests.spin(300)
+        let superview = try #require(row.superview)
+        #expect(abs(row.frame.minY - superview.pixelAligned(row.frame).minY) < 0.001)
+    }
+
     @Test func changesComposerAndDiffAreSharp() async throws {
         let sandbox = try GitSandbox()
         let repo = try await Self.repository(sandbox)
