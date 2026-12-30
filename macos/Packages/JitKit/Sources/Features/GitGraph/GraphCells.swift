@@ -21,6 +21,8 @@ import GitCore
         let authorSlot: Int
         let laneSlot: UInt8
         let diameter: CGFloat
+        let ring: CGFloat
+        /// Device pixels per point, the workspace zoom included.
         let scale: CGFloat
         /// The author's picture, when one is known (identity only: a new picture is a new key).
         var photo: ObjectIdentifier?
@@ -56,7 +58,8 @@ import GitCore
     }
 
     private func renderAvatar(_ key: AvatarKey, photo: CGImage?) -> CGImage? {
-        let pixels = Int((key.diameter * key.scale).rounded(.up))
+        // `diameter` is a whole number of device pixels (`GraphPixels`); `scale` includes the workspace zoom.
+        let pixels = Int((key.diameter * key.scale).rounded())
         guard pixels > 0,
             let context = CGContext(
                 data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
@@ -66,7 +69,7 @@ import GitCore
         context.scaleBy(x: key.scale, y: key.scale)
         let diameter = key.diameter
         let rect = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        let ring = metrics.nodeRing
+        let ring = key.ring
         let author = colors.lanes.isEmpty ? CGColor.black : colors.lanes[key.authorSlot % colors.lanes.count]
         // Opaque disc (edges never show through), author tint, then the lane ring.
         context.setFillColor(colors.canvas)
@@ -145,7 +148,7 @@ enum GraphCellContent {
 
 /// Draws one row's lanes and node with Core Graphics (P2.13). Fully determined by its row, so rows are
 /// reusable and drawable in isolation. Decorative for accessibility (the row carries the label).
-class GraphDrawingCellView: NSView {
+class GraphDrawingCellView: PixelAlignedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         clipsToBounds = true
@@ -229,13 +232,13 @@ final class GraphCellView: GraphDrawingCellView {
         let metrics = style.metrics
         let colors = style.colors
         let height = bounds.height
-        let mid = (height / 2).rounded()
-        let scale = window?.backingScaleFactor ?? 2
+        let pixels = GraphPixels(metrics, height: height, scale: window == nil ? 2 : devicePixelsPerPoint)
+        let mid = pixels.mid
         context.setLineCap(.butt)
         context.setLineJoin(.round)
 
         func x(_ lane: Int) -> CGFloat {
-            GraphMetrics.snap(metrics.laneX(lane), width: metrics.edgeWidth, scale: scale)
+            pixels.center(metrics.laneX(lane))
         }
         func alpha(_ lane: Int) -> CGFloat { lane >= metrics.maxVisibleLanes ? 0.5 : 1 }
         func drawEdge(_ segment: EdgeSegment, dotted: Bool = false, dashed: Bool = false) {
@@ -243,7 +246,7 @@ final class GraphCellView: GraphDrawingCellView {
             let to = Int(segment.toLane)
             let color = colors.lane(segment.color)
             context.setStrokeColor(color.copy(alpha: alpha(max(from, to))) ?? color)
-            context.setLineWidth(metrics.edgeWidth)
+            context.setLineWidth(pixels.edgeWidth)
             context.setLineCap(dotted ? .round : .butt)
             context.setLineDash(phase: 0, lengths: dotted ? Self.dotSpacing : dashed ? GraphMetrics.recoveryDash : [])
             context.addPath(
@@ -256,20 +259,19 @@ final class GraphCellView: GraphDrawingCellView {
             return
         case .flat(let isMerge, let color, let decor):
             drawNode(
-                context, lane: 0, x: x(0), mid: mid, color: color, isMerge: isMerge, decor: decor, scale: scale,
-                style: style)
+                context, lane: 0, x: x(0), color: color, isMerge: isMerge, decor: decor, pixels: pixels, style: style)
         case .wip(let lane, let color):
             let cx = x(lane)
-            let radius = metrics.nodeDiameter / 2
-            drawBand(context, x: cx, mid: mid, color: color, hasRefs: false, style: style, showsBar: false)
+            let radius = pixels.nodeDiameter / 2
+            drawBand(context, x: cx, color: color, hasRefs: false, pixels: pixels, style: style, showsBar: false)
             context.setStrokeColor(colors.lane(color))
-            context.setLineWidth(metrics.edgeWidth)
+            context.setLineWidth(pixels.edgeWidth)
             context.setLineCap(.round)
             context.setLineDash(phase: 0, lengths: Self.dotSpacing)
             context.move(to: CGPoint(x: cx, y: mid + radius))
             context.addLine(to: CGPoint(x: cx, y: height))
             context.strokePath()
-            let ring = metrics.nodeRing
+            let ring = pixels.nodeRing
             let rect = CGRect(x: cx - radius, y: mid - radius, width: radius * 2, height: radius * 2)
             context.setFillColor(colors.canvas)
             context.fillEllipse(in: rect)
@@ -280,7 +282,7 @@ final class GraphCellView: GraphDrawingCellView {
             if decor.dimmed { context.setAlpha(0.45) }
             let lane = Int(row.nodeLane)
             let cx = x(lane)
-            drawBand(context, x: cx, mid: mid, color: row.nodeColor, hasRefs: decor.hasRefs, style: style)
+            drawBand(context, x: cx, color: row.nodeColor, hasRefs: decor.hasRefs, pixels: pixels, style: style)
             for segment in row.segments {
                 drawEdge(
                     segment, dotted: segment.isStash,
@@ -290,8 +292,8 @@ final class GraphCellView: GraphDrawingCellView {
             context.setLineDash(phase: 0, lengths: [])
             if lane >= metrics.maxVisibleLanes { context.setAlpha(decor.dimmed ? 0.25 : 0.5) }
             drawNode(
-                context, lane: lane, x: cx, mid: mid, color: row.nodeColor, isMerge: row.isMerge, decor: decor,
-                scale: scale, style: style, bandDrawn: true)
+                context, lane: lane, x: cx, color: row.nodeColor, isMerge: row.isMerge, decor: decor, pixels: pixels,
+                style: style, bandDrawn: true)
         }
     }
 
@@ -300,42 +302,38 @@ final class GraphCellView: GraphDrawingCellView {
     /// Lane-tinted band from the node to the column's trailing edge, a trailing lane bar, and the connector
     /// from the ref column (drawn under the edges).
     private func drawBand(
-        _ context: CGContext, x cx: CGFloat, mid: CGFloat, color: UInt8, hasRefs: Bool, style: GraphStyle,
+        _ context: CGContext, x cx: CGFloat, color: UInt8, hasRefs: Bool, pixels: GraphPixels, style: GraphStyle,
         showsBar: Bool = true
     ) {
-        let metrics = style.metrics
         let colors = style.colors
-        let diameter = metrics.nodeDiameter
-        let top = mid - diameter / 2
+        let diameter = pixels.nodeDiameter
+        let top = pixels.mid - diameter / 2
+        let barWidth = max(pixels.hairline, pixels.snap(GraphMetrics.laneBarWidth))
+        let barX = pixels.snap(bounds.width) - barWidth
         context.setFillColor(colors.laneFills[Int(color) % max(1, colors.laneFills.count)])
         context.fill(CGRect(x: cx, y: top, width: max(0, bounds.width - cx), height: diameter))
         if showsBar {
             context.setFillColor(colors.lane(color))
             context.fill(
-                CGRect(
-                    x: bounds.width - GraphMetrics.laneBarWidth, y: top, width: GraphMetrics.laneBarWidth,
-                    height: diameter))
+                CGRect(x: barX, y: top, width: barWidth, height: diameter))
         }
         if hasRefs {
-            context.setStrokeColor(colors.laneOutlines[Int(color) % max(1, colors.laneOutlines.count)])
-            context.setLineWidth(1)
-            context.move(to: CGPoint(x: 0, y: mid + 0.5))
-            context.addLine(to: CGPoint(x: cx, y: mid + 0.5))
-            context.strokePath()
+            context.setFillColor(colors.laneOutlines[Int(color) % max(1, colors.laneOutlines.count)])
+            context.fill(pixels.connector(from: 0, to: cx))
         }
     }
 
     private func drawNode(
-        _ context: CGContext, lane: Int, x cx: CGFloat, mid: CGFloat, color: UInt8, isMerge: Bool, decor: NodeDecor,
-        scale: CGFloat, style: GraphStyle, bandDrawn: Bool = false
+        _ context: CGContext, lane: Int, x cx: CGFloat, color: UInt8, isMerge: Bool, decor: NodeDecor,
+        pixels: GraphPixels, style: GraphStyle, bandDrawn: Bool = false
     ) {
-        let metrics = style.metrics
+        let mid = pixels.mid
         let colors = style.colors
         if !bandDrawn {
             if decor.dimmed { context.setAlpha(0.45) }
-            drawBand(context, x: cx, mid: mid, color: color, hasRefs: decor.hasRefs, style: style)
+            drawBand(context, x: cx, color: color, hasRefs: decor.hasRefs, pixels: pixels, style: style)
         }
-        let diameter = metrics.nodeDiameter
+        let diameter = pixels.nodeDiameter
         if decor.isStash {
             let tint = colors.lane(color)
             let rect = CGRect(x: cx - diameter / 2, y: mid - diameter / 2, width: diameter, height: diameter)
@@ -344,7 +342,7 @@ final class GraphCellView: GraphDrawingCellView {
             context.addPath(path)
             context.fillPath()
             context.setStrokeColor(tint)
-            context.setLineWidth(metrics.nodeRing)
+            context.setLineWidth(pixels.nodeRing)
             context.setLineCap(.round)
             context.setLineDash(phase: 0, lengths: Self.dotSpacing)
             context.addPath(path)
@@ -362,15 +360,15 @@ final class GraphCellView: GraphDrawingCellView {
             return
         }
         if isMerge {
-            let radius = metrics.mergeDotDiameter / 2
+            let radius = pixels.mergeDotDiameter / 2
             context.setFillColor(colors.lane(color))
             context.fillEllipse(in: CGRect(x: cx - radius, y: mid - radius, width: radius * 2, height: radius * 2))
             return
         }
         let photo = decor.email.isEmpty ? nil : style.photo?(decor.email)
         let key = GraphStyle.AvatarKey(
-            initials: decor.initials, authorSlot: decor.avatarSlot, laneSlot: color, diameter: diameter, scale: scale,
-            photo: photo.map { ObjectIdentifier($0) })
+            initials: decor.initials, authorSlot: decor.avatarSlot, laneSlot: color, diameter: diameter,
+            ring: pixels.nodeRing, scale: pixels.scale, photo: photo.map { ObjectIdentifier($0) })
         guard let image = style.avatar(key, photo: photo) else { return }
         let rect = CGRect(x: cx - diameter / 2, y: mid - diameter / 2, width: diameter, height: diameter)
         // The view is flipped; CGImages draw bottom-up.
@@ -448,12 +446,13 @@ final class SubjectCellView: GraphDrawingCellView {
 
     private func drawWIP(at x: CGFloat, changedFiles: Int, style: GraphStyle) {
         let height = style.metrics.pillHeight
-        let badge = NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: 88, height: height)
-        let shape = NSBezierPath(roundedRect: badge, xRadius: 3, yRadius: 3)
+        let badge = pixelAligned(NSRect(x: x, y: (bounds.height - height) / 2, width: 88, height: height))
+        let line = pixelAligned(Border.hairline)
+        let shape = NSBezierPath(roundedRect: badge.insetBy(dx: line / 2, dy: line / 2), xRadius: 3, yRadius: 3)
         ColorToken.surfaceCanvas.nsColor.setFill()
         shape.fill()
         ColorToken.borderSubtle.nsColor.setStroke()
-        shape.lineWidth = Border.hairline
+        shape.lineWidth = line
         shape.stroke()
 
         func draw(_ text: String, at x: CGFloat, font: NSFont, color: NSColor) {
@@ -522,7 +521,7 @@ final class RefsCellView: GraphDrawingCellView {
         let metrics = style.metrics
         let colors = style.colors
         if content.dimmed { context.setAlpha(0.45) }
-        let mid = (bounds.height / 2).rounded()
+        let pixels = GraphPixels(metrics, height: bounds.height, scale: window == nil ? 2 : devicePixelsPerPoint)
         let slot = content.labelColor
         let painter = PillPainter(style: style, slot: slot)
         let leading = Space.s2
@@ -538,25 +537,22 @@ final class RefsCellView: GraphDrawingCellView {
         var x = leading
         context.saveGState()
         if content.labels.isEmpty, content.ghost != nil { context.setAlpha(content.ghostStrength) }
-        let width = painter.draw(first, at: x, mid: mid, maxWidth: maxFirst, context: context)
+        let width = painter.draw(first, at: x, pixels: pixels, maxWidth: maxFirst, context: context)
         context.restoreGState()
         pillFrames.append(
-            (first, NSRect(x: x, y: mid - metrics.pillHeight / 2, width: width, height: metrics.pillHeight)))
+            (first, NSRect(x: x, y: pixels.mid - pixels.pillHeight / 2, width: width, height: pixels.pillHeight)))
         x += width
         if let overflow {
             x += metrics.pillSpacing
             let moreWidth = painter.draw(
-                overflow, at: x, mid: mid, maxWidth: overflowWidth, context: context, neutral: true)
+                overflow, at: x, pixels: pixels, maxWidth: overflowWidth, context: context, neutral: true)
             pillFrames.append(
-                (nil, NSRect(x: x, y: mid - metrics.pillHeight / 2, width: moreWidth, height: metrics.pillHeight)))
+                (nil, NSRect(x: x, y: pixels.mid - pixels.pillHeight / 2, width: moreWidth, height: pixels.pillHeight)))
             x += moreWidth
         }
         if content.connects, x < bounds.width {
-            context.setStrokeColor(colors.laneOutlines[Int(slot) % max(1, colors.laneOutlines.count)])
-            context.setLineWidth(1)
-            context.move(to: CGPoint(x: x, y: mid + 0.5))
-            context.addLine(to: CGPoint(x: bounds.width, y: mid + 0.5))
-            context.strokePath()
+            context.setFillColor(colors.laneOutlines[Int(slot) % max(1, colors.laneOutlines.count)])
+            context.fill(pixels.connector(from: x, to: bounds.width))
         }
     }
 
@@ -694,10 +690,11 @@ struct PillRegion {
     }
 
     /// The tooltip regions of `label` drawn at `x` with `width` (as returned by `draw`).
-    func regions(_ label: RefLabel, at x: CGFloat, mid: CGFloat, width: CGFloat) -> [PillRegion] {
+    func regions(_ label: RefLabel, at x: CGFloat, pixels: GraphPixels, width: CGFloat) -> [PillRegion] {
         let metrics = style.metrics
+        let pillHeight = pixels.pillHeight
         let layout = layout(label, neutral: false, maxWidth: width)
-        let top = (mid - metrics.pillHeight / 2).rounded()
+        let top = pixels.mid - pillHeight / 2
         var result: [PillRegion] = []
         var glyphX = x + metrics.pillPadding
         var nameStart = x
@@ -708,7 +705,7 @@ struct PillRegion {
                 let start = index == 0 ? x : glyphX
                 result.append(
                     PillRegion(
-                        rect: NSRect(x: start, y: top, width: end - start, height: metrics.pillHeight),
+                        rect: NSRect(x: start, y: top, width: end - start, height: pillHeight),
                         toolTip: toolTip))
                 nameStart = end
             } else if index == 0 {
@@ -719,10 +716,10 @@ struct PillRegion {
         if x + width > nameStart {
             result.append(
                 PillRegion(
-                    rect: NSRect(x: nameStart, y: top, width: x + width - nameStart, height: metrics.pillHeight),
+                    rect: NSRect(x: nameStart, y: top, width: x + width - nameStart, height: pillHeight),
                     toolTip: layout.toolTip))
         }
-        let bounds = NSRect(x: x, y: top, width: max(0, width), height: metrics.pillHeight)
+        let bounds = NSRect(x: x, y: top, width: max(0, width), height: pillHeight)
         return result.compactMap { region in
             let rect = region.rect.intersection(bounds)
             return rect.isEmpty ? nil : PillRegion(rect: rect, toolTip: region.toolTip)
@@ -731,7 +728,8 @@ struct PillRegion {
 
     /// Draws `label` no wider than `maxWidth` (the name truncates in the middle); returns its width.
     func draw(
-        _ label: RefLabel, at x: CGFloat, mid: CGFloat, maxWidth: CGFloat, context: CGContext, neutral: Bool = false
+        _ label: RefLabel, at start: CGFloat, pixels: GraphPixels, maxWidth: CGFloat, context: CGContext,
+        neutral: Bool = false
     ) -> CGFloat {
         let metrics = style.metrics
         let layout = layout(label, neutral: neutral, maxWidth: maxWidth)
@@ -741,10 +739,14 @@ struct PillRegion {
         let textWidth = max(0, min(measured, maxWidth - metrics.pillPadding * 2 - glyphWidth))
         let width = max(0, min(maxWidth, metrics.pillPadding * 2 + glyphWidth + textWidth))
         guard width > 0 else { return 0 }
+        // The outline is on whole pixels; the text inside keeps the width it was measured with.
+        let x = pixels.snap(start)
+        let rect = CGRect(
+            x: x, y: pixels.mid - pixels.pillHeight / 2, width: pixels.snap(start + width) - x,
+            height: pixels.pillHeight)
         context.saveGState()
         defer { context.restoreGState() }
-        context.clip(to: CGRect(x: x, y: mid - metrics.pillHeight / 2, width: width, height: metrics.pillHeight))
-        let rect = CGRect(x: x, y: (mid - metrics.pillHeight / 2).rounded(), width: width, height: metrics.pillHeight)
+        context.clip(to: rect)
         let path = CGPath(roundedRect: rect, cornerWidth: Radius.xs, cornerHeight: Radius.xs, transform: nil)
         if let fill = layout.fill {
             context.setFillColor(fill)
@@ -753,11 +755,12 @@ struct PillRegion {
         }
         if let stroke = layout.stroke {
             context.setStrokeColor(stroke)
-            context.setLineWidth(1)
+            let line = pixels.hairline
+            context.setLineWidth(line)
             context.addPath(
                 CGPath(
-                    roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Radius.xs, cornerHeight: Radius.xs,
-                    transform: nil))
+                    roundedRect: rect.insetBy(dx: line / 2, dy: line / 2), cornerWidth: Radius.xs,
+                    cornerHeight: Radius.xs, transform: nil))
             context.strokePath()
         }
         var textX = rect.minX + metrics.pillPadding
@@ -852,7 +855,7 @@ final class RefsHoverView: NSView {
         isHidden = false
         let target = NSRect(x: cellFrame.minX, y: cellFrame.minY, width: width, height: cellFrame.height)
         // Apply geometry and content together. Resizing the cached layer stretched old glyphs over new ones.
-        frame = table.convert(target, to: host)
+        frame = host.pixelAligned(table.convert(target, to: host))
         needsDisplay = true
         displayIfNeeded()
     }
@@ -874,7 +877,7 @@ final class RefsHoverView: NSView {
         guard let style else { return }
         let metrics = style.metrics
         let painter = PillPainter(style: style, slot: slot)
-        let mid = (height / 2).rounded()
+        let pixels = GraphPixels(metrics, height: height, scale: table?.devicePixelsPerPoint ?? 2)
         var x = Space.s2
         for (index, label) in labels.enumerated() {
             // Labels that still do not fit (very long names in a narrow window) truncate, the last one first.
@@ -884,9 +887,10 @@ final class RefsHoverView: NSView {
             }
             guard remaining > 0 else { break }
             let pillWidth = min(remaining, max(metrics.pillHeight, min(painter.width(label), remaining - later)))
-            let frame = NSRect(x: x, y: mid - metrics.pillHeight / 2, width: pillWidth, height: metrics.pillHeight)
+            let frame = NSRect(
+                x: x, y: pixels.mid - pixels.pillHeight / 2, width: pillWidth, height: pixels.pillHeight)
             pillFrames.append((label, frame))
-            regions += painter.regions(label, at: x, mid: mid, width: pillWidth)
+            regions += painter.regions(label, at: x, pixels: pixels, width: pillWidth)
             x += pillWidth + metrics.pillSpacing
         }
         for region in regions { addToolTip(region.rect, owner: self, userData: nil) }
@@ -905,9 +909,10 @@ final class RefsHoverView: NSView {
         }
         bounds.fill(using: .sourceOver)
         let painter = PillPainter(style: style, slot: slot)
-        let mid = (bounds.height / 2).rounded()
+        let pixels = GraphPixels(
+            style.metrics, height: bounds.height, scale: window == nil ? 2 : devicePixelsPerPoint)
         for (label, frame) in pillFrames {
-            _ = painter.draw(label, at: frame.minX, mid: mid, maxWidth: frame.width, context: context)
+            _ = painter.draw(label, at: frame.minX, pixels: pixels, maxWidth: frame.width, context: context)
         }
     }
 
@@ -1039,7 +1044,7 @@ final class TextCellView: GraphDrawingCellView {
 }
 
 /// Row background: hover and selection (system accent at 16 %/24 % + 2 pt leading accent bar).
-final class GraphRowView: NSTableRowView {
+final class GraphRowView: PixelAlignedTableRowView {
     var isHovered = false {
         didSet {
             guard oldValue != isHovered else { return }
@@ -1126,7 +1131,7 @@ final class GraphRowView: NSTableRowView {
         NSColor.controlAccentColor.withAlphaComponent(isDark ? 0.24 : 0.16).setFill()
         bounds.fill()
         NSColor.controlAccentColor.setFill()
-        NSRect(x: 0, y: 0, width: 2, height: bounds.height).fill()
+        NSRect(x: 0, y: 0, width: pixelAligned(2), height: bounds.height).fill()
     }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
@@ -1165,7 +1170,7 @@ final class TimeTagView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let text else { return }
         ColorToken.borderSubtle.nsColor.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: Border.emphasis).fill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: pixelAligned(Border.emphasis)).fill()
         // Small and tight: the tag hangs from the row's top edge and must stay clear of the message's text.
         let font = GraphTypography.timeTag
         let attributes: [NSAttributedString.Key: Any] = [
@@ -1173,14 +1178,17 @@ final class TimeTagView: NSView {
         ]
         let size = (text as NSString).size(withAttributes: attributes)
         let height = ceil(font.ascender - font.descender)
-        let tag = NSRect(
-            x: bounds.width - ceil(size.width) - 2 * Space.s3 - Space.s2, y: 0, width: ceil(size.width) + 2 * Space.s3,
-            height: height)
-        let path = NSBezierPath(roundedRect: tag, xRadius: Radius.xs, yRadius: Radius.xs)
+        let tag = pixelAligned(
+            NSRect(
+                x: bounds.width - ceil(size.width) - 2 * Space.s3 - Space.s2, y: 0,
+                width: ceil(size.width) + 2 * Space.s3, height: height))
+        let line = pixelAligned(Border.hairline)
+        let path = NSBezierPath(
+            roundedRect: tag.insetBy(dx: line / 2, dy: line / 2), xRadius: Radius.xs, yRadius: Radius.xs)
         ColorToken.surfaceRaised.nsColor.setFill()
         path.fill()
         ColorToken.borderSubtle.nsColor.setStroke()
-        path.lineWidth = Border.hairline
+        path.lineWidth = line
         path.stroke()
         (text as NSString).draw(
             at: NSPoint(x: tag.minX + Space.s3, y: tag.minY + (tag.height - ceil(size.height)) / 2),

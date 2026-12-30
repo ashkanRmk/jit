@@ -31,6 +31,7 @@ final class NavigatorViewController: NSViewController {
     private var tagDetailsModel: TagDetailsModel?
     private let outline = NavigatorOutlineView()
     private let filterField = NSSearchField()
+    private lazy var filterHost = WorkspaceSearchFieldHost(filterField)
     private var roots: [NavigatorNode] = []
     private var refs: RefSnapshot?
     private var stashes: [StashEntry]?
@@ -71,7 +72,7 @@ final class NavigatorViewController: NSViewController {
     override func loadView() {
         let root = NSView()
         filterField.placeholderString = "Filter branches, tags and worktrees"
-        filterField.translatesAutoresizingMaskIntoConstraints = false
+        filterHost.translatesAutoresizingMaskIntoConstraints = false
         filterField.target = self
         filterField.action = #selector(filterChanged)
         filterField.sendsSearchStringImmediately = true
@@ -104,7 +105,7 @@ final class NavigatorViewController: NSViewController {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(filterField)
+        root.addSubview(filterHost)
         root.addSubview(scroll)
         let footer = WorkspaceHostingView(rootView: SidebarFooter(store: model.profiles))
         footer.translatesAutoresizingMaskIntoConstraints = false
@@ -118,7 +119,7 @@ final class NavigatorViewController: NSViewController {
         logotype.sizingOptions = [.intrinsicContentSize]
         logotype.safeAreaRegions = []
         root.addSubview(logotype)
-        var filterTop = filterField.topAnchor.constraint(
+        var filterTop = filterHost.topAnchor.constraint(
             equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Space.s4)
         if let graph {
             let header = WorkspaceHostingView(rootView: SidebarBranchHeader(source: .init(graph)))
@@ -132,9 +133,9 @@ final class NavigatorViewController: NSViewController {
                 header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             ])
-            filterTop = filterField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Space.s4)
+            filterTop = filterHost.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Space.s4)
         }
-        let scrollTop = scroll.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: Space.s4)
+        let scrollTop = scroll.topAnchor.constraint(equalTo: filterHost.bottomAnchor, constant: Space.s4)
         scrollTop.priority = .defaultHigh
         NSLayoutConstraint.activate([
             filterTop,
@@ -142,12 +143,12 @@ final class NavigatorViewController: NSViewController {
             footer.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             footer.heightAnchor.constraint(equalToConstant: SidebarMetrics.footerHeight),
-            filterField.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Space.s5),
-            filterField.trailingAnchor.constraint(equalTo: logotype.leadingAnchor, constant: -Space.s3),
+            filterHost.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Space.s5),
+            filterHost.trailingAnchor.constraint(equalTo: logotype.leadingAnchor, constant: -Space.s3),
             logotype.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Space.s5),
-            logotype.centerYAnchor.constraint(equalTo: filterField.centerYAnchor),
+            logotype.centerYAnchor.constraint(equalTo: filterHost.centerYAnchor),
             scroll.topAnchor.constraint(greaterThanOrEqualTo: logotype.bottomAnchor, constant: Space.s4),
-            scroll.topAnchor.constraint(greaterThanOrEqualTo: filterField.bottomAnchor, constant: Space.s4),
+            scroll.topAnchor.constraint(greaterThanOrEqualTo: filterHost.bottomAnchor, constant: Space.s4),
             scrollTop,
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),

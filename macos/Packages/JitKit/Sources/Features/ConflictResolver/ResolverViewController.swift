@@ -542,6 +542,7 @@ struct BlockActionStrip: View {
                     Text("Both").zoomedLabel()
                 }
                 .fixedSize()
+                .zoomedControl()
                 Button("Edit…") { model.editing = segment }.zoomedButton(.bordered)
                 Button("Reset") { model.reset() }
                     .zoomedButton(.bordered)

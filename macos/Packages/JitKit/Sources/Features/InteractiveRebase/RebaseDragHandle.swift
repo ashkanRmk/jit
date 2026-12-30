@@ -15,9 +15,8 @@ struct RebaseDragHandle: NSViewRepresentable {
         view.model = model
         view.oid = oid
         view.focusList = focusList
-        view.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "Reorder commit")
-        view.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: IconSize.sm, weight: .regular)
-        view.contentTintColor = ColorToken.textTertiary.nsColor
+        view.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "Reorder commit")?
+            .withSymbolConfiguration(.init(pointSize: IconSize.sm, weight: .regular))
         view.setAccessibilityLabel("Drag commit \(position) to reorder; keyboard alternative Option-Command-Up or Down")
         view.setAccessibilityIdentifier("rebase-drag-\(oid)")
         view.toolTip = "Drag to reorder this commit"
@@ -25,7 +24,12 @@ struct RebaseDragHandle: NSViewRepresentable {
 }
 
 @MainActor
-final class RebaseDragHandleView: NSImageView, NSDraggingSource {
+final class RebaseDragHandleView: NSView, NSDraggingSource {
+    /// Drawn here: an image view centres its image between two pixels of the zoomed workspace.
+    var image: NSImage? {
+        didSet { needsDisplay = true }
+    }
+
     weak var model: RebaseEditorModel?
     var oid = ""
     var focusList: () -> Void = {}
@@ -33,11 +37,26 @@ final class RebaseDragHandleView: NSImageView, NSDraggingSource {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        unregisterDraggedTypes()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let image else { return }
+        let size = image.size
+        let rect = NSRect(
+            x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width,
+            height: size.height)
+        image.tinted(ColorToken.textTertiary.nsColor).draw(in: pixelAligned(rect))
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

@@ -55,8 +55,9 @@ outgoing debug app is test-specific. For broader compatibility, run the clean-ma
 ## Workspace zoom sharpness
 
 `swift test --package-path macos/Packages/JitKit --filter SharpnessTests` opens each workspace screen in an
-invisible window, changes the zoom and fails on any layer drawn at another resolution than it is shown at, and
-on labels cut short although they have room. `JIT_TEST_BACKING_SCALE=1|2` puts the windows on a display of that
+invisible window, changes the zoom, scrolls the lists a little and fails on any layer drawn at another
+resolution than it is shown at or placed between two device pixels, and on labels cut short although they have
+room. `GraphSharpnessTests` checks the drawn pixels of the graph. `JIT_TEST_BACKING_SCALE=1|2` puts the windows on a display of that
 scale, when one is connected; check both. `JIT_UI_EVIDENCE_DIR=<dir>` writes each screen as PNG with blurred
 elements outlined. Glass is missing or black in those PNGs; check it in a real window.
 

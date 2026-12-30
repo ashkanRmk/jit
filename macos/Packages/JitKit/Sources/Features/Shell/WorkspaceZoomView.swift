@@ -7,6 +7,7 @@ import DesignSystem
 @MainActor
 final class WorkspaceZoomView: NSScrollView {
     private(set) var zoomFactor: CGFloat = 1
+    private(set) lazy var aligner = ScrollPixelAligner(workspace: self)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -19,6 +20,7 @@ final class WorkspaceZoomView: NSScrollView {
         maxMagnification = 1.5
         // Zoom is changed by the View menu, not an accidental trackpad pinch.
         allowsMagnification = false
+        _ = aligner
     }
 
     convenience init() { self.init(frame: .zero) }
@@ -45,7 +47,13 @@ final class WorkspaceZoomView: NSScrollView {
             let top = documentView.isFlipped ? 0 : max(0, documentView.bounds.height - contentView.bounds.height)
             contentView.scroll(to: NSPoint(x: 0, y: top))
             reflectScrolledClipView(contentView)
+            aligner.alignAll()
         }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        aligner.alignAll()
     }
 
     override func layout() {

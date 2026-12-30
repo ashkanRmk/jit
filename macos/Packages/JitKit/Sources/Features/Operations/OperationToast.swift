@@ -22,6 +22,7 @@ extension OperationsController {
 
 /// Window-wide feedback. Errors stay until dismissed; successes expire with a cancellable one-shot task.
 struct OperationToasts: View {
+    static let width: CGFloat = 420
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var observedTabID: UUID?
@@ -67,7 +68,7 @@ struct OperationToasts: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 420)
+                .frame(width: Self.width)
                 .background(ColorToken.surfaceRaised.color)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.md))
                 .overlay(

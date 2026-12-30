@@ -171,6 +171,30 @@ as much as before; the reflog screens differ because its "Reference" label sits 
 Not covered by the audit: the branch popover and sheets other than New Branch and Stash (all are presented
 through `outsideWorkspaceZoom()`), and the loading and error overlay.
 
+## Positions between pixels (2026-12-31)
+
+The audit above compared resolutions only. A layer drawn at the right resolution is still blurred when it starts
+between two device pixels, and pictures drawn inside a view's own bitmap are no layers at all. Extended with
+positions and scrolled lists, it reported about 3,000 findings on the screens it had passed. Fixed:
+
+- **Scrolled lists.** A list came to rest at a fraction of a pixel and all of it was blurred.
+  `ScrollPixelAligner` moves it by less than a pixel, once, 100 ms after the last movement. No timer, and a
+  position the system restores is left alone.
+- **Graph.** Discs, lines, bars and labels are computed in device pixels (`GraphPixels`), and author pictures are
+  rendered at the size they have on the display instead of being scaled a second time.
+- **Rows, cells, sidebar icons** start on a whole pixel (`PixelAligned…` views).
+- **Segmented pickers, menus, text fields** place their labels on whole points of their own, so they are drawn
+  unmagnified in the nearest system control size with a zoomed font (`zoomedControl()`). They no longer grow by
+  exactly the zoom factor. The menu icons that failed `SharpnessTests` on macOS 26 are drawn this way too.
+- **Operation messages** were squashed horizontally at every zoom but 100%.
+
+Checked on a 1× and a 2× display. In the running app at 125% on the 1× display, the contrast between
+neighbouring lines of the inspector's file list was measured at eight scroll positions. Before: 472 at rest and
+227 to 454 when scrolled. After: 463 to 475 at all eight.
+
+Local snapshots: 51 fail on this machine with and without this change. 36 of the 48 that report a number differ
+from their references by exactly as much as before, the others by at most 0.04 percentage points more.
+
 ## 0.0.9 release verification
 
 Full Xcode 27.2 and XcodeGen became available for release verification, superseding the initial CLT-only

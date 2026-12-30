@@ -100,6 +100,7 @@ private struct RecentsSection: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
                 .scrollDisabled(true)
+                .defaultScrollAnchor(.top)
                 .frame(height: CGFloat(entries.count) * Self.rowHeight + Space.s4)
                 .contextMenu(forSelectionType: String.self) { paths in
                     if let path = paths.first {

@@ -529,6 +529,7 @@ private struct CompareHeader: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
+            .zoomedControl()
         }
     }
 }
@@ -564,6 +565,7 @@ private struct FilesSection: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .zoomedControl()
             .frame(maxWidth: .infinity)
             if isMerge {
                 Picker("", selection: .constant(0)) {
@@ -575,6 +577,7 @@ private struct FilesSection: View {
                 .fixedSize()
                 .disabled(true)
                 .help("Combined diff is planned")
+                .zoomedControl()
             }
             if let error = model.error {
                 InlineError(text: error)

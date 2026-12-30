@@ -30,7 +30,22 @@ extension PixelAlignedLabel: WorkspaceZoomAware {
 }
 
 extension PixelAlignedImageView: WorkspaceZoomAware {
-    func canvasZoomDidChange() { invalidateIntrinsicContentSize() }
+    func canvasZoomDidChange() {
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+}
+
+extension PixelAlignedTableRowView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { pixelGridDidChange() }
+}
+
+extension PixelAlignedTableCellView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { pixelGridDidChange() }
+}
+
+extension PixelAlignedView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { pixelGridDidChange() }
 }
 
 @MainActor
@@ -99,15 +114,6 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     override var isFlipped: Bool { true }
-
-    private var canvasFactor: CGFloat {
-        var ancestor = superview
-        while let view = ancestor {
-            if let viewport = view as? WorkspaceZoomView { return viewport.zoomFactor }
-            ancestor = view.superview
-        }
-        return 1
-    }
 
     override var intrinsicContentSize: NSSize {
         guard sizingOptions.contains(.intrinsicContentSize) else {
@@ -234,6 +240,88 @@ private struct WholePixelHeight: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// Holds an AppKit search field in the zoomed workspace, drawn by the system at its real size.
+///
+/// The field places its icon and text on whole points of its own, which the workspace zoom turns into fractions of
+/// a device pixel (`zoomedControl()` in SwiftUI is for the same thing). Here the field's coordinates are display
+/// points again; a zoomed font and the nearest control size let it follow the zoom.
+@MainActor
+final class WorkspaceSearchFieldHost: NSView, WorkspaceZoomAware {
+    private let field: NSSearchField
+    private var factor: CGFloat = 1
+
+    init(_ field: NSSearchField) {
+        self.field = field
+        super.init(frame: .zero)
+        field.translatesAutoresizingMaskIntoConstraints = true
+        addSubview(field)
+        applyZoom()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var isFlipped: Bool { true }
+    var ownsZoomOfSubviews: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: field.intrinsicContentSize.height / factor)
+    }
+
+    func canvasZoomDidChange() { applyZoom() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applyZoom()
+    }
+
+    private func applyZoom() {
+        let zoom = canvasFactor
+        if zoom != factor || field.font == nil {
+            factor = zoom
+            field.controlSize = NSControl.ControlSize(ZoomedControlSize.nearest(.regular, zoom: zoom))
+            field.font = .systemFont(ofSize: NSFont.systemFontSize * zoom)
+            invalidateIntrinsicContentSize()
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let size = NSSize(width: (frame.width * factor).rounded(.down), height: (frame.height * factor).rounded())
+        let bounds = NSSize(width: frame.width * factor, height: frame.height * factor)
+        if abs(self.bounds.width - bounds.width) + abs(self.bounds.height - bounds.height) > 0.001 {
+            setBoundsSize(bounds)
+        }
+        let target = NSRect(origin: .zero, size: size)
+        if field.frame != target { field.frame = target }
+    }
+}
+
+extension NSControl.ControlSize {
+    fileprivate init(_ size: ControlSize) {
+        switch size {
+        case .mini: self = .mini
+        case .small: self = .small
+        case .large: self = .large
+        case .extraLarge: self = .extraLarge
+        default: self = .regular
+        }
+    }
+}
+
+extension NSView {
+    /// The zoom of the workspace canvas this view is in.
+    fileprivate var canvasFactor: CGFloat {
+        var ancestor = superview
+        while let view = ancestor {
+            if let viewport = view as? WorkspaceZoomView { return viewport.zoomFactor }
+            ancestor = view.superview
+        }
+        return 1
     }
 }
 

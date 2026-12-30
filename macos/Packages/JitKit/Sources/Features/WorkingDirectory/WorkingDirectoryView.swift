@@ -90,6 +90,7 @@ struct WorkingDirectoryView: View {
                 .fixedSize()
                 .help("Sort by \(model.sort.title)")
                 .accessibilityLabel("Sort by \(model.sort.title)")
+                .zoomedControl()
                 Picker("View", selection: $model.showsTree) {
                     Label("Path", systemImage: "list.bullet").labelStyle(.titleAndIcon).tag(false)
                     Label("Tree", systemImage: "list.bullet.indent").labelStyle(.titleAndIcon).tag(true)
@@ -98,6 +99,7 @@ struct WorkingDirectoryView: View {
                 .labelsHidden()
                 .fixedSize()
                 .help("Paths in one list, or a folder tree")
+                .zoomedControl()
                 TextField("Filter", text: $model.filter, prompt: Text("Filter files"))
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
@@ -107,6 +109,7 @@ struct WorkingDirectoryView: View {
                         model.filter = ""
                         filterFocused = false
                     }
+                    .zoomedControl()
             }
             if let banner = model.banner {
                 ErrorBanner(text: banner, canRetry: model.canRetry, retry: model.retry, dismiss: model.dismissBanner)

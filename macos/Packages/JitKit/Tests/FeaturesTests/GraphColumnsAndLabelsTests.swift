@@ -156,13 +156,15 @@ import Testing
         #expect(GraphRowCache.labels(for: refs)[commit]?.first?.upstream == "origin/main")
     }
 
+    static let pixels = GraphPixels(.comfortable, height: 32, scale: 2)
+
     @MainActor @Test func localAndRemoteBranchHasAComputerAndACloudRegion() throws {
         let painter = PillPainter(style: try Self.style(), slot: 1)
         let label = RefLabel(
             kind: .localWithUpstream(remote: "origin", isCurrent: false), text: "main", fullName: "refs/heads/main",
             upstream: "origin/main")
         let width = painter.width(label)
-        let regions = painter.regions(label, at: 10, mid: 16, width: width)
+        let regions = painter.regions(label, at: 10, pixels: Self.pixels, width: width)
         #expect(regions.map(\.toolTip) == ["Local branch main", "origin/main", "main — local and origin/main"])
         // Regions tile the pill left to right without overlapping.
         #expect(regions.first?.rect.minX == 10)
@@ -176,8 +178,8 @@ import Testing
         let plain = RefLabel(kind: .remote, text: "upstream-fork/feature/x", fullName: "x")
         // "origin/" is not drawn: the cloud glyph says it is remote, the tooltip says which remote.
         #expect(painter.width(remote) == painter.width(plain))
-        #expect(
-            painter.regions(remote, at: 0, mid: 10, width: painter.width(remote)).first?.toolTip == "origin/feature/x")
+        let regions = painter.regions(remote, at: 0, pixels: Self.pixels, width: painter.width(remote))
+        #expect(regions.first?.toolTip == "origin/feature/x")
     }
 
     @MainActor @Test func narrowCurrentBranchPillKeepsItsNameBeforeItsIcons() throws {
@@ -187,13 +189,13 @@ import Testing
             kind: .localWithUpstream(remote: "origin", isCurrent: true), text: "master",
             fullName: "refs/heads/master", upstream: "origin/master")
         // At the refs column's minimum width, +N leaves only this much room for the first pill.
-        let regions = painter.regions(label, at: 4, mid: 16, width: 52)
+        let regions = painter.regions(label, at: 4, pixels: Self.pixels, width: 52)
         #expect(regions.count == 1)
         #expect(regions.first?.toolTip == "master — local and origin/master")
         #expect(regions.first?.rect.width == 52)
         // Full-width expansion retains the original checkmark, laptop and cloud tooltips.
         #expect(
-            painter.regions(label, at: 4, mid: 16, width: painter.width(label)).map(\.toolTip)
+            painter.regions(label, at: 4, pixels: Self.pixels, width: painter.width(label)).map(\.toolTip)
                 == ["Checked out", "Local branch master", "origin/master", "master — local and origin/master"])
     }
 

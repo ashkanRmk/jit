@@ -369,6 +369,7 @@ struct BlameChrome: View {
             .fixedSize()
             .help("Blame Options (blame.ignoreRevsFile is applied when configured)")
             .accessibilityLabel("Blame options")
+            .zoomedControl()
             Button {
                 model.close()
             } label: {

@@ -982,6 +982,9 @@ final class ContentContainerViewController: NSViewController {
             NSLayoutConstraint.activate([
                 toast.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Space.s5),
                 toast.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Space.s5),
+                // A host without a width has nothing to scale by: the toast was squeezed at other zooms. Without
+                // a toast its height is zero, so it covers nothing.
+                toast.widthAnchor.constraint(equalToConstant: OperationToasts.width),
             ])
         }
     }
