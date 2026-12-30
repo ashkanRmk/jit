@@ -37,6 +37,13 @@ extension NSView {
         return NSRect(x: minX, y: minY, width: aligned(rect.maxX) - minX, height: aligned(rect.maxY) - minY)
     }
 
+    /// Moves the view's edges to the nearest device pixels, if they are between two. For views the system places.
+    public func alignToPixels() {
+        guard window != nil, let superview else { return }
+        let target = superview.pixelAligned(frame)
+        if !frame.isNearly(target) { frame = target }
+    }
+
     /// Insets as whole device pixels (an inset of zero stays zero).
     public func pixelAligned(_ insets: NSEdgeInsets) -> NSEdgeInsets {
         let scale = devicePixelsPerPoint
@@ -103,6 +110,53 @@ open class PixelAlignedImageView: NSImageView {
         super.viewDidChangeBackingProperties()
         invalidateIntrinsicContentSize()
     }
+}
+
+/// A borderless symbol button for the zoomed workspace. The system's button places its image itself, on macOS 26
+/// between two pixels, so the symbol is an image view of our own; the button keeps clicks, keyboard and accessibility.
+public final class PixelAlignedSymbolButton: NSButton {
+    private let symbol = PixelAlignedImageView()
+
+    public init() {
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        imagePosition = .noImage
+        symbol.imageScaling = .scaleNone
+        symbol.setAccessibilityElement(false)
+        addSubview(symbol)
+        updateColor()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// The symbol to show (`image` stays empty, or the system would draw it as well).
+    public var symbolImage: NSImage? {
+        get { symbol.image }
+        set {
+            symbol.image = newValue
+            needsLayout = true
+        }
+    }
+
+    public override var isEnabled: Bool { didSet { updateColor() } }
+    public override var isHighlighted: Bool { didSet { updateColor() } }
+
+    private func updateColor() {
+        symbol.contentTintColor = isEnabled ? .secondaryLabelColor : .tertiaryLabelColor
+        // Borderless buttons dim while they are pressed.
+        symbol.alphaValue = isHighlighted ? 0.5 : 1
+    }
+
+    public override func layout() {
+        super.layout()
+        let target = pixelAligned(bounds)
+        if !symbol.frame.isNearly(target) { symbol.frame = target }
+    }
+
+    /// The symbol is a picture on the button, not something to click by itself.
+    public override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 }
 
 extension NSRect {

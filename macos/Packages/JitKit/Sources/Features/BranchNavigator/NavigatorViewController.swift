@@ -734,7 +734,7 @@ extension NavigatorOutlineView: WorkspaceZoomAware {
 /// Glyph, name, and trailing tracking info.
 final class NavigatorCellView: PixelAlignedTableCellView {
     private let icon = PixelAlignedImageView()
-    private let addTag = NSButton()
+    private let addTag = PixelAlignedSymbolButton()
     private var createTag: (() -> Void)?
     private let title = PixelAlignedLabel(labelWithString: "")
     private let badge = PixelAlignedLabel(labelWithString: "")
@@ -757,11 +757,10 @@ final class NavigatorCellView: PixelAlignedTableCellView {
         pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
         pin.contentTintColor = .tertiaryLabelColor
         pin.symbolConfiguration = .init(pointSize: 9, weight: .medium)
-        addTag.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Create tag at HEAD")
-        addTag.isBordered = false; addTag.target = self; addTag.action = #selector(addTagClicked)
+        addTag.symbolImage = NSImage(systemSymbolName: "plus", accessibilityDescription: "Create tag at HEAD")
+        addTag.target = self
+        addTag.action = #selector(addTagClicked)
         addTag.toolTip = "Create Tag at HEAD…"
-        addTag.title = ""
-        addTag.imagePosition = .imageOnly
         addTag.setAccessibilityLabel("Create tag at HEAD")
         for view in [icon, title, badge, dot, pin] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -862,7 +861,7 @@ final class NavigatorCellView: PixelAlignedTableCellView {
             symbol = "trash"
             actionLabel = "Delete Local Branch \(node.ref?.shortName ?? node.title)…"
         }
-        addTag.image = NSImage(systemSymbolName: symbol, accessibilityDescription: actionLabel)
+        addTag.symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: actionLabel)
         addTag.toolTip = actionLabel
         addTag.setAccessibilityLabel(actionLabel)
         title.font = GraphTypography.sidebar

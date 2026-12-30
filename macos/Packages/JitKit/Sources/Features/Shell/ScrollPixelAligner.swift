@@ -14,6 +14,8 @@ final class ScrollPixelAligner: NSObject {
 
     private weak var workspace: NSView?
     private let moved = NSHashTable<NSClipView>.weakObjects()
+    /// Lists whose rows are checked too: SwiftUI on macOS 26 leaves some where the previous zoom put them.
+    private let tables = NSHashTable<NSTableView>.weakObjects()
     private var pending: Task<Void, Never>?
     /// Where each view was when it was last aligned. One that the system puts back there stays there: the two
     /// must not take turns forever.
@@ -45,6 +47,7 @@ final class ScrollPixelAligner: NSObject {
         alignedFrom.removeAllObjects()
         func visit(_ view: NSView) {
             if let clip = view as? NSClipView, clip.superview !== workspace { moved.add(clip) }
+            if let table = view as? NSTableView { tables.add(table) }
             view.subviews.forEach(visit)
         }
         workspace?.subviews.forEach(visit)
@@ -64,6 +67,8 @@ final class ScrollPixelAligner: NSObject {
         pending = nil
         let clips = moved.allObjects
         moved.removeAllObjects()
+        for table in tables.allObjects { table.enumerateAvailableRowViews { row, _ in row.alignToPixels() } }
+        tables.removeAllObjects()
         for clip in clips {
             let position = clip.bounds.origin
             if let last = alignedFrom.object(forKey: clip)?.pointValue,
