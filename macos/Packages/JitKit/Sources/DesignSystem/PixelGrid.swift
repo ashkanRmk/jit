@@ -52,14 +52,47 @@ extension NSView {
 // insets in points, so the control itself starts between two pixels: under the workspace zoom, and for the
 // image view on any 1x display. Its text or image is then resampled (blurred). Whole-pixel insets avoid it.
 
+// Auto Layout keeps the size it was told until it is invalidated, so both ask again when the grid changes
+// (here for a new window or display; the canvas tells them about a new zoom).
+
 /// A label for the zoomed workspace. See the note above.
 open class PixelAlignedLabel: NSTextField {
     open override var alignmentRectInsets: NSEdgeInsets { pixelAligned(super.alignmentRectInsets) }
+
+    /// The text's width, plus what Auto Layout may take away when it rounds both edges of the label to device
+    /// pixels: a label narrower than its text by any fraction shows an ellipsis ("L…al").
+    open override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        let scale = devicePixelsPerPoint
+        guard size.width > 0, scale != scale.rounded() else { return size }
+        size.width = ((size.width * scale - 0.01).rounded(.up) + 1) / scale
+        return size
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        invalidateIntrinsicContentSize()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        invalidateIntrinsicContentSize()
+    }
 }
 
 /// An image view for the zoomed workspace. See the note above.
 open class PixelAlignedImageView: NSImageView {
     open override var alignmentRectInsets: NSEdgeInsets { pixelAligned(super.alignmentRectInsets) }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        invalidateIntrinsicContentSize()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        invalidateIntrinsicContentSize()
+    }
 }
 
 extension NSView {

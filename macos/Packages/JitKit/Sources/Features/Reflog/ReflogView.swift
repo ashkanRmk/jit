@@ -19,10 +19,10 @@ struct ReflogView: View {
             controls
             if let error = model.error {
                 HStack(spacing: Space.s3) {
-                    Image(systemName: "exclamationmark.triangle")
+                    Image(systemName: "exclamationmark.triangle").zoomedLabel()
                     Text(error).typeStyle(.callout)
                     Spacer(minLength: 0)
-                    Button("Refresh") { model.reload() }
+                    Button("Refresh") { model.reload() }.zoomedButton(.bordered)
                 }
                 .foregroundStyle(.token(.statusWarning))
                 .padding(Space.s4)
@@ -33,7 +33,7 @@ struct ReflogView: View {
             } else {
                 List(selection: $model.selection) {
                     ForEach(model.rows) { row in
-                        rowView(row).tag(row.id)
+                        rowView(row).zoomedListRow().tag(row.id)
                             .contextMenu { actions(for: row).disabled(model.session.isBusy) }
                     }
                 }
@@ -63,31 +63,39 @@ struct ReflogView: View {
 
     private var header: some View {
         HStack(spacing: Space.s3) {
-            Image(systemName: "clock.arrow.circlepath").foregroundStyle(.token(.textSecondary))
+            Image(systemName: "clock.arrow.circlepath").zoomedLabel().foregroundStyle(.token(.textSecondary))
             Text("Reflog").typeStyle(.headline)
             Spacer(minLength: Space.s2)
             Button("Close", systemImage: "xmark") { model.close() }
-                .labelStyle(.iconOnly).buttonStyle(.plain)
+                .labelStyle(.iconOnly).zoomedButton(.plain)
                 .help("Close Reflog (Esc)")
                 .accessibilityIdentifier("reflog.close")
         }
         .padding(Space.s5)
     }
 
+    private static func branchName(_ ref: String) -> String {
+        ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
             HStack(spacing: Space.s3) {
-                Picker("Reference", selection: $model.ref) {
+                Picker(selection: $model.ref) {
                     Text("HEAD").tag("HEAD")
                     ForEach(model.localRefs, id: \.self) { ref in
-                        Text(DisplayText.sanitize(String(ref.dropFirst("refs/heads/".count)))).tag(ref)
+                        Text(DisplayText.sanitize(Self.branchName(ref))).tag(ref)
                     }
+                } label: {
+                    Text("Reference").scaledFont(TypeToken.body.font)
+                } currentValueLabel: {
+                    Text(DisplayText.sanitize(Self.branchName(model.ref))).lineLimit(1).zoomedLabel()
                 }
                 .frame(maxWidth: ReflogMetrics.refPickerWidth)
                 .accessibilityIdentifier("reflog.reference")
                 Spacer(minLength: 0)
                 Button("Refresh", systemImage: "arrow.clockwise") { model.reload() }
-                    .labelStyle(.iconOnly).help("Refresh reflog")
+                    .labelStyle(.iconOnly).zoomedButton(.bordered).help("Refresh reflog")
                     .disabled(model.isLoading || model.isScanning)
             }
             HStack(spacing: Space.s3) {
@@ -96,13 +104,16 @@ struct ReflogView: View {
                 }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Reflog view")
                 Spacer(minLength: 0)
                 Button("Find Lost Commits…", systemImage: "magnifyingglass") { model.findLostCommits() }
+                    .zoomedButton(.bordered)
                     .disabled(model.session.isBusy)
                     .help("Search Git's object store. Runs only when requested and can be cancelled.")
             }
             if let point = model.lastRecoverableOperation {
-                Menu("Recover Before \(DisplayText.sanitize(point.operation))…") {
+                Menu {
                     Button("Create Branch at Previous State…") { operations.recoverBranch(at: point.oldOID) }
                     Menu("Reset Current Branch to Previous State") { resetActions(at: point.oldOID) }
+                } label: {
+                    Text("Recover Before \(DisplayText.sanitize(point.operation))…").zoomedLabel()
                 }
                 .disabled(model.session.isBusy)
                 .help("Previous committed state \(point.oldOID.prefix(7)). Discarded file edits cannot be recovered.")
@@ -117,17 +128,17 @@ struct ReflogView: View {
 
     private var scanProgress: some View {
         HStack(spacing: Space.s3) {
-            ProgressView().controlSize(.small)
+            ZoomedSpinner()
             Text(model.session.operations.current?.progress?.summary ?? "Searching Git's object store…")
                 .typeStyle(.callout).lineLimit(1)
             Spacer(minLength: 0)
-            Button("Cancel", action: model.cancelScan)
+            Button("Cancel", action: model.cancelScan).zoomedButton(.bordered)
         }.padding(Space.s4)
     }
 
     private var emptyState: some View {
         VStack(spacing: Space.s4) {
-            if model.isSlow { ProgressView().controlSize(.small) }
+            if model.isSlow { ZoomedSpinner() }
             Image(systemName: model.mode == .lost ? "magnifyingglass" : "clock.arrow.circlepath")
                 .symbolSize(IconSize.lg).foregroundStyle(.token(.textTertiary))
             Text(emptyTitle).typeStyle(.headline)
@@ -201,16 +212,21 @@ struct ReflogView: View {
             HStack(spacing: Space.s3) {
                 if let row = model.selected {
                     Button("Create Branch…") { operations.recoverBranch(at: row.oid.hex(model.format)) }
+                        .zoomedButton(.bordered)
                         .accessibilityIdentifier("reflog.createBranch")
-                    Button("Show in Graph") { showInGraph(row) }
-                    Menu("More") { actions(for: row) }
+                    Button("Show in Graph") { showInGraph(row) }.zoomedButton(.bordered)
+                    Menu {
+                        actions(for: row)
+                    } label: {
+                        Text("More").zoomedLabel()
+                    }
                 } else {
                     Text("Select an entry to inspect or recover its commit.").typeStyle(.caption)
                         .foregroundStyle(.token(.textSecondary))
                 }
                 Spacer(minLength: 0)
                 if model.mode == .reflog, model.canLoadMore {
-                    Button("Load More", action: model.loadMore)
+                    Button("Load More", action: model.loadMore).zoomedButton(.bordered)
                 }
             }.disabled(model.session.isBusy)
         }.controlSize(.small).padding(Space.s4)

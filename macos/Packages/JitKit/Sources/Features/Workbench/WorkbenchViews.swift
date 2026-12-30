@@ -73,7 +73,7 @@ struct DelayedLoadingPlaceholder: View {
 
     var body: some View {
         VStack(spacing: Space.s4) {
-            if isLoading { ProgressView().controlSize(.small) }
+            if isLoading { ZoomedSpinner() }
             Text(isLoading ? "Reading \(title)…" : "\(title) loads when Jit is in front.")
                 .typeStyle(.callout)
                 .foregroundStyle(.token(.textTertiary))
@@ -120,7 +120,7 @@ struct RepositoryErrorView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let detail = error.detail {
-                DisclosureGroup("Details", isExpanded: $showsDetails) {
+                DisclosureGroup(isExpanded: $showsDetails) {
                     Text(detail)
                         .typeStyle(.monoCaption)
                         .foregroundStyle(.token(.textSecondary))
@@ -130,8 +130,9 @@ struct RepositoryErrorView: View {
                         .background(
                             ColorToken.surfaceSunken.color,
                             in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                } label: {
+                    Text("Details").typeStyle(.callout)
                 }
-                .typeStyle(.callout)
             }
             HStack(spacing: Space.s4) {
                 Button("Retry", action: actions.retry)
@@ -145,6 +146,7 @@ struct RepositoryErrorView: View {
                 }
                 Button("Remove Tab", role: .destructive, action: actions.removeTab)
             }
+            .zoomedButton(.bordered)
             .controlSize(.large)
             .padding(.top, Space.s2)
         }

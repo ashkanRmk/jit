@@ -124,7 +124,7 @@ public struct OutlineButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.xs, style: .continuous)
         configuration.label
-            .font(TypeToken.caption.font)
+            .scaledFont(TypeToken.caption.font)
             .foregroundStyle(tone == .neutral ? ColorToken.textSecondary.color : ColorToken.textPrimary.color)
             .lineLimit(1)
             .padding(.horizontal, Space.s3)

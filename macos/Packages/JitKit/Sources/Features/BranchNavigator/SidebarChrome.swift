@@ -76,6 +76,7 @@ struct SidebarBranchHeader: View {
         .help("Branches — choose one to switch to it")
         .popover(isPresented: $showsBranches, arrowEdge: .trailing) {
             BranchPopover(controller: controller, isPresented: $showsBranches)
+                .outsideWorkspaceZoom()
         }
         .padding(.horizontal, Space.s3)
         .accessibilityElement(children: .combine)

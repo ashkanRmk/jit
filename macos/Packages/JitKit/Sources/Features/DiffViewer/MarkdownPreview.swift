@@ -80,7 +80,7 @@ struct MarkdownPreviewView: View {
             case nil:
                 Color.clear
             case .loading:
-                ProgressView().controlSize(.small).accessibilityLabel("Loading Markdown preview")
+                ZoomedSpinner().accessibilityLabel("Loading Markdown preview")
             case .failed(let message):
                 Label(message, systemImage: "exclamationmark.triangle")
                     .typeStyle(.callout)

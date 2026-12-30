@@ -136,6 +136,41 @@ in a 66×32-pixel box in the window's top-left corner. The other seven (four in 
 one each in `ProcessRunnerTests`, `FrameworkTests` and `RemoteOperationTests`, all waits or time
 budgets) passed when re-run alone.
 
+## Resolution follow-up
+
+Found on 2026-12-30, after the pixel-grid fix: "Stage File", "Stage All Changes", "Unstage All Changes",
+"Choose a profile to commit" and other labels were still blurred. The pixel-grid check only measured where
+layers start, not how many pixels they were drawn with.
+
+Causes and changes:
+
+- **Labels of system controls.** SwiftUI draws text at the display's own scale and the zoom then stretches
+  that bitmap; only text that went through `typeStyle`, `scaledFont` or `symbolSize` was drawn at its final
+  size. `ZoomTypography.swift` adds `zoomedLabel()`, `zoomedButton(_:)`, `zoomedCheckbox()` and
+  `ZoomedSpinner`, used at every such place in the workspace. The glass button roles use them too, and
+  `secondaryGlassToggle()` keeps the pressed look of "Show Base".
+- **Sheets and popovers** opened from the zoomed workspace inherited its zoom: `outsideWorkspaceZoom()`.
+- **Labels cut short with room to spare** ("main" shown as "…"). SwiftUI rounds the leading edge of a text to
+  a device pixel but not the trailing one, so a zoomed label lost up to half a pixel. `ZoomFontModifier` moves
+  the text onto the grid. Rows of a `List` report positions in other units and need `zoomedListRow()`;
+  `FilePathLayout` starts the file name on a whole pixel; `PixelAlignedLabel` and `PixelAlignedImageView` ask
+  for their size again after a zoom change, which had left sidebar names as "L…al", even back at 100%.
+- **Header heights** measured in SwiftUI are whole device pixels (`WholePixelHeight`). A diff header of
+  74.5 pt at 75% on a 1× display never settled and AppKit ended the app during this work. The same steps did
+  not reproduce it on commit `8048a4c`.
+- The operation banner shortens its message in a narrow window, not its buttons.
+
+Measured by `SharpnessTests`, which open real windows on real repositories, on a 1× and on a 2× display.
+Before: 6 to 8 blurred elements on each screen at every zoom but 100%, and 62 of 504 test labels cut short.
+After: none, in the new tab page, graph, search, file history, comparison, inspector, changes, conflict list,
+diff (unified, split, full file, line selection, Markdown), blame, reflog, rebase editor, merge, resolver and
+two sheets, and in windows 961, 1333, 1500 and 3440 points wide. The main screens run at all seven zoom
+levels, the others at three. At 100%, 43 of the 51 compared snapshots differ from their references by exactly
+as much as before; the reflog screens differ because its "Reference" label sits one pixel lower.
+
+Not covered by the audit: the branch popover and sheets other than New Branch and Stash (all are presented
+through `outsideWorkspaceZoom()`), and the loading and error overlay.
+
 ## 0.0.9 release verification
 
 Full Xcode 27.2 and XcodeGen became available for release verification, superseding the initial CLT-only

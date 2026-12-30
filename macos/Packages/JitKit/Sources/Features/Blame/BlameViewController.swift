@@ -361,7 +361,7 @@ struct BlameChrome: View {
                 Toggle("Ignore Whitespace (-w)", isOn: $model.ignoreWhitespace)
                 Toggle("Detect Moved Lines (-M)", isOn: $model.detectMoves)
             } label: {
-                Image(systemName: "ellipsis")
+                Image(systemName: "ellipsis").zoomedLabel()
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)

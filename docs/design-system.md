@@ -161,6 +161,21 @@ secondary/tertiary text and borders.
 Chrome text uses the system's fonts. Counts use `.monospacedDigit()`. SF Symbols are sized with
 `symbolSize(_:)` and `IconSize` (12 / 16 / 20 / hero 40).
 
+**Everything in the workspace is drawn at its zoomed size.** A plain `Text`, `Image` or system button style is
+drawn at 100% and stretched, which blurs it at every other zoom. Use:
+
+| For | Use |
+| --- | --- |
+| Text, symbols | `typeStyle`, `scaledFont`, `symbolSize` |
+| System buttons | `zoomedButton(.bordered)` instead of `buttonStyle(.bordered)`, or the glass button roles |
+| Checkbox, spinner | `zoomedCheckbox()`, `ZoomedSpinner()` |
+| Label of a menu, picker or toggle | `zoomedLabel()` on the label |
+| Content of a `List` row | `zoomedListRow()` |
+| Content of a sheet or popover | `outsideWorkspaceZoom()` |
+| AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` |
+
+`SharpnessTests` fails on anything drawn at another resolution than it is shown at. Add new screens to it.
+
 ## Metrics
 - Spacing (`Space`): 2, 4, 6, 8, 12, 16, 20, 24, 32, 40.
 - Radii (`Radius`, continuous): xs 4, sm 6, md 10 (cards), lg 14; nested shapes use

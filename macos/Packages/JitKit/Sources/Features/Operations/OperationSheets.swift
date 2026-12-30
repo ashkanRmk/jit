@@ -13,7 +13,7 @@ struct OperationSheetsHost: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
             .sheet(item: $controller.sheet) { sheet in
-                content(sheet)
+                content(sheet).outsideWorkspaceZoom()
             }
     }
 

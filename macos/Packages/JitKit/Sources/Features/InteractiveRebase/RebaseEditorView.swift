@@ -56,6 +56,7 @@ struct RebaseEditorView: View {
                 } label: {
                     Image(systemName: "arrow.up")
                 }
+                .zoomedButton(.bordered)
                 .help("Move selected commit earlier (⌥⌘↑)")
                 .accessibilityLabel("Move selected commit earlier")
                 .disabled(model.selectedIndex.map { $0 == 0 } ?? true)
@@ -64,6 +65,7 @@ struct RebaseEditorView: View {
                 } label: {
                     Image(systemName: "arrow.down")
                 }
+                .zoomedButton(.bordered)
                 .help("Move selected commit later (⌥⌘↓)")
                 .accessibilityLabel("Move selected commit later")
                 .disabled(model.selectedIndex.map { $0 == model.plan.steps.count - 1 } ?? true)
@@ -115,10 +117,13 @@ struct RebaseEditorView: View {
                     .frame(width: IconSize.md, height: IconSize.lg)
                 Text("\(index + 1)").typeStyle(.monoCaption).foregroundStyle(.token(.textTertiary))
                 Picker(
-                    "Action",
                     selection: Binding(get: { model.plan.steps[index].action }, set: { model.setAction($0, at: index) })
                 ) {
                     ForEach(RebaseAction.allCases, id: \.self) { action in Text(action.title).tag(action) }
+                } label: {
+                    Text("Action")
+                } currentValueLabel: {
+                    Text(step.action.title).zoomedLabel()
                 }
                 .labelsHidden().frame(width: 100)
                 .accessibilityLabel("Action for commit \(index + 1), \(model.commit(for: step)?.subject ?? step.oid)")
@@ -177,6 +182,7 @@ struct RebaseEditorView: View {
                         VStack(spacing: 0) {
                             Rectangle().fill(ColorToken.textTertiary.color).frame(width: 1, height: Space.s4)
                             Image(systemName: "circle.fill")
+                                .zoomedLabel()
                                 .foregroundStyle(.token(.accentTint))
                         }
                         VStack(alignment: .leading, spacing: Space.s2) {
@@ -220,8 +226,9 @@ struct RebaseEditorView: View {
             HStack {
                 IdentityLine(controller: controller)
                 Spacer()
-                Button("Cancel") { controller.interactiveRebase = nil }
+                Button("Cancel") { controller.interactiveRebase = nil }.zoomedButton(.bordered)
                 Button("Review Rewrite…") { controller.reviewInteractiveRebase(model) }
+                    .zoomedButton(.bordered)
                     .help("Review rewrite (⌘↩)")
                     .disabled(
                         !model.plan.validationIssues.isEmpty || !controller.hasProfile || !trackedTreeIsClean

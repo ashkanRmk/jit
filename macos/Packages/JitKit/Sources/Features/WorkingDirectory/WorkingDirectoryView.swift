@@ -31,6 +31,7 @@ struct WorkingDirectoryView: View {
             item: Binding(get: { model.discardRequest }, set: { if $0 == nil { model.cancelDiscard() } })
         ) { request in
             DiscardSheet(request: request, cancel: model.cancelDiscard, confirm: model.confirmDiscard)
+                .outsideWorkspaceZoom()
         }
     }
 
@@ -68,7 +69,7 @@ struct WorkingDirectoryView: View {
                         ColorToken.accentMuted.color, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                 Spacer(minLength: Space.s2)
                 if model.session.isBusy {
-                    ProgressView().controlSize(.small).help("Working…")
+                    ZoomedSpinner().help("Working…")
                 } else {
                     // Balances the trash button so the title stays centred.
                     Color.clear.frame(width: IconSize.lg + Space.s3, height: 1)
@@ -81,7 +82,7 @@ struct WorkingDirectoryView: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
+                    Image(systemName: "arrow.up.arrow.down").zoomedLabel()
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
@@ -183,6 +184,7 @@ struct WorkingDirectoryView: View {
                     ForEach(items, id: \.id) { item in
                         row(item)
                             .frame(minHeight: 24)
+                            .zoomedListRow()
                             .tag(item.id)
                             .listRowSeparator(.hidden)
                             .listRowInsets(Self.rowInsets)
@@ -272,6 +274,7 @@ private struct SectionHeader: View {
         HStack(spacing: Space.s3) {
             if section == .conflicts {
                 Image(systemName: "exclamationmark.triangle.fill")
+                    .zoomedLabel()
                     .foregroundStyle(.token(.statusDanger))
                     .accessibilityHidden(true)
             }
@@ -603,6 +606,7 @@ private struct ErrorBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
             Image(systemName: "exclamationmark.triangle.fill")
+                .zoomedLabel()
                 .foregroundStyle(.token(.statusDanger))
                 .accessibilityHidden(true)
             Text(text)
@@ -610,7 +614,7 @@ private struct ErrorBanner: View {
                 .foregroundStyle(.token(.textPrimary))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.s3)
-            if canRetry { Button("Retry", action: retry) }
+            if canRetry { Button("Retry", action: retry).zoomedButton(.bordered) }
             Button {
                 dismiss()
             } label: {

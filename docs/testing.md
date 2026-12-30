@@ -52,6 +52,14 @@ outgoing debug app is test-specific. For broader compatibility, run the clean-ma
 - Live glass is not captured offscreen; review it with `JIT_SCREENSHOT_REGION=1 scripts/testing/screenshot.sh
   <light|dark> <out.png> -- -JitOpen <repo> [-JitShowCommandPalette YES]`.
 
+## Workspace zoom sharpness
+
+`swift test --package-path macos/Packages/JitKit --filter SharpnessTests` opens each workspace screen in an
+invisible window, changes the zoom and fails on any layer drawn at another resolution than it is shown at, and
+on labels cut short although they have room. `JIT_TEST_BACKING_SCALE=1|2` puts the windows on a display of that
+scale, when one is connected; check both. `JIT_UI_EVIDENCE_DIR=<dir>` writes each screen as PNG with blurred
+elements outlined. Glass is missing or black in those PNGs; check it in a real window.
+
 ## Benchmarks (ADR-0041)
 
 - Repositories: `scripts/benchmarks/gen-repos.sh` (deterministic; `$JIT_BENCH_DIR`, default

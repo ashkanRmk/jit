@@ -91,6 +91,7 @@ private struct RecentsSection: View {
                             remove: { remove(entry.path) },
                             locate: { actions.locate(entry.path) }
                         )
+                        .zoomedListRow()
                         .tag(entry.path)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -177,16 +178,16 @@ private struct RecentRow: View {
             }
             Spacer(minLength: Space.s4)
             if isMissing {
-                Button("Locate…", action: locate).controlSize(.small)
-                Button("Remove", action: remove).controlSize(.small)
+                Button("Locate…", action: locate).zoomedButton(.bordered).controlSize(.small)
+                Button("Remove", action: remove).zoomedButton(.bordered).controlSize(.small)
             } else if isHovered {
                 Button("Reveal in Finder", systemImage: "magnifyingglass", action: reveal)
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                    .zoomedButton(.borderless)
                     .help("Reveal in Finder")
                 Button("Remove from Recents", systemImage: "xmark.circle", action: remove)
                     .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+                    .zoomedButton(.borderless)
                     .help("Remove from Recents (⌫)")
             } else {
                 Text(opened)

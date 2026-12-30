@@ -15,6 +15,7 @@ struct OperationBanner: View {
         if state != .clean {
             HStack(spacing: Space.s5) {
                 Image(systemName: "arrow.triangle.merge")
+                    .zoomedLabel()
                     .foregroundStyle(.token(.statusWarning))
                     .accessibilityHidden(true)
                 Text(title(state))
@@ -41,6 +42,7 @@ struct OperationBanner: View {
                         Button("Abort…") { controller.abort() }
                             .secondaryGlassButton()
                     }
+                    .fixedSize()  // A narrow bar shortens the message, not the buttons.
                 } else {
                     Button("Open in Terminal") {
                         RepositoryActions.openInTerminal(controller.session.info?.topLevel ?? controller.session.path)

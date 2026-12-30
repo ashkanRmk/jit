@@ -74,10 +74,26 @@ extension View {
     public func secondaryGlassButton() -> some View {
         modifier(GlassButtonStyle(role: .secondary))
     }
+
+    /// A toggle that looks like `secondaryGlassButton` and stays pressed while it is on. Its label needs
+    /// `zoomedLabel()`: a custom button style (which would add it) does not know whether the toggle is on.
+    public func secondaryGlassToggle() -> some View { modifier(GlassToggleStyle()) }
+}
+
+private struct GlassToggleStyle: ViewModifier {
+    @Environment(\.jitOpaqueChrome) private var forcedOpaque
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if GlassPolicy.opaqueChrome || forcedOpaque {
+            content.toggleStyle(.button).buttonStyle(.bordered)
+        } else {
+            content.toggleStyle(.button).buttonStyle(.glass)
+        }
+    }
 }
 
 /// System glass button styles, or their opaque bordered counterparts for the glass-cost A/B and snapshots.
-/// (System glass buttons follow Reduce Transparency by themselves.)
+/// (System glass buttons follow Reduce Transparency by themselves.) The label is drawn at the workspace zoom.
 struct GlassButtonStyle: ViewModifier {
     enum Role { case primary, untintedProminent, secondary }
     let role: Role
@@ -86,12 +102,12 @@ struct GlassButtonStyle: ViewModifier {
     func body(content: Content) -> some View {
         let opaque = GlassPolicy.opaqueChrome || forcedOpaque
         switch (role, opaque) {
-        case (.primary, false): content.buttonStyle(.glassProminent).tint(ColorToken.accentTint.color)
-        case (.primary, true): content.buttonStyle(.borderedProminent).tint(ColorToken.accentTint.color)
-        case (.untintedProminent, false): content.buttonStyle(.glassProminent)
-        case (.untintedProminent, true): content.buttonStyle(.borderedProminent)
-        case (.secondary, false): content.buttonStyle(.glass)
-        case (.secondary, true): content.buttonStyle(.bordered)
+        case (.primary, false): content.zoomedButton(.glassProminent).tint(ColorToken.accentTint.color)
+        case (.primary, true): content.zoomedButton(.borderedProminent).tint(ColorToken.accentTint.color)
+        case (.untintedProminent, false): content.zoomedButton(.glassProminent)
+        case (.untintedProminent, true): content.zoomedButton(.borderedProminent)
+        case (.secondary, false): content.zoomedButton(.glass)
+        case (.secondary, true): content.zoomedButton(.bordered)
         }
     }
 }

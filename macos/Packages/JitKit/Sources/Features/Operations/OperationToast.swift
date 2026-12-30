@@ -47,7 +47,7 @@ struct OperationToasts: View {
                             } label: {
                                 Image(systemName: "xmark")
                             }
-                            .buttonStyle(.plain)
+                            .zoomedButton(.plain)
                             .help("Dismiss notification")
                             .accessibilityLabel("Dismiss notification")
                         }
@@ -60,7 +60,7 @@ struct OperationToasts: View {
                             Button("Details and Recovery…") {
                                 model.toast = nil
                                 details()
-                            }.buttonStyle(.plain)
+                            }.zoomedButton(.plain)
                         }
                     }
                     .padding(Space.s5)
