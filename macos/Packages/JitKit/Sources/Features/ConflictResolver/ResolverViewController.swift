@@ -69,7 +69,7 @@ final class PaneSource: CodeLinesDataSource {
 final class ResolverPaneView: NSView, CodeLinesDelegate {
     let codeView = CodeLinesView()
     let source: PaneSource
-    private let title = NSTextField(labelWithString: "")
+    private let title = PixelAlignedLabel(labelWithString: "")
     private let scroll = NSScrollView()
     var onSelectSegment: ((Int) -> Void)?
 
@@ -429,13 +429,12 @@ struct ResolverHeader: View {
                             .help("Next unresolved block (⌥⌘↓)")
                             .accessibilityLabel("Next block")
                         }
-                        .buttonStyle(.plain)
+                        .zoomedButton(.plain)
                         .padding(.horizontal, Space.s5)
                         .padding(.vertical, Space.s3)
                         .jitGlass(in: Capsule())
-                        Toggle("Show Base", isOn: $model.showsBase)
-                            .toggleStyle(.button)
-                            .secondaryGlassButton()
+                        Toggle(isOn: $model.showsBase) { Text("Show Base").zoomedLabel() }
+                            .secondaryGlassToggle()
                         Button("Save") { Task { await model.save() } }
                             .secondaryGlassButton()
                             .disabled(!model.isDirty || model.externalChange)
@@ -460,14 +459,15 @@ struct ResolverHeader: View {
             if model.externalChange {
                 HStack(spacing: Space.s4) {
                     Image(systemName: "exclamationmark.triangle.fill")
+                        .zoomedLabel()
                         .foregroundStyle(.token(.statusWarning))
                         .accessibilityHidden(true)
                     Text("“\(model.entry?.path ?? "")” changed outside Jit. Saving is blocked until you choose.")
                         .typeStyle(.callout)
                         .foregroundStyle(.token(.textPrimary))
                     Spacer()
-                    Button("Reload from Disk") { model.reloadFromDisk() }
-                    Button("Keep My Result") { model.keepMyResult() }
+                    Button("Reload from Disk") { model.reloadFromDisk() }.zoomedButton(.bordered)
+                    Button("Keep My Result") { model.keepMyResult() }.zoomedButton(.bordered)
                 }
                 .padding(Space.s4)
                 .background(ColorToken.conflictBackground.color, in: RoundedRectangle(cornerRadius: Radius.sm))
@@ -532,16 +532,19 @@ struct BlockActionStrip: View {
                     .typeStyle(.caption)
                     .foregroundStyle(.token(.textSecondary))
                 Spacer(minLength: Space.s4)
-                Button("Take Ours") { model.choose(.ours) }
-                Button("Take Theirs") { model.choose(.theirs) }
-                Menu("Both") {
+                Button("Take Ours") { model.choose(.ours) }.zoomedButton(.bordered)
+                Button("Take Theirs") { model.choose(.theirs) }.zoomedButton(.bordered)
+                Menu {
                     Button("Ours, then Theirs") { model.choose(.oursThenTheirs) }
                     Button("Theirs, then Ours") { model.choose(.theirsThenOurs) }
                     Button("Base") { model.choose(.base) }
+                } label: {
+                    Text("Both").zoomedLabel()
                 }
                 .fixedSize()
-                Button("Edit…") { model.editing = segment }
+                Button("Edit…") { model.editing = segment }.zoomedButton(.bordered)
                 Button("Reset") { model.reset() }
+                    .zoomedButton(.bordered)
                     .disabled(model.isUnresolved(segment))
             } else {
                 Text("No conflict blocks")
@@ -564,6 +567,7 @@ struct BlockActionStrip: View {
             } cancel: {
                 model.editing = nil
             }
+            .outsideWorkspaceZoom()
         }
     }
 
@@ -627,7 +631,7 @@ struct ResolverStateView: View {
             switch model.phase {
             case .loading:
                 VStack(spacing: Space.s4) {
-                    ProgressView().controlSize(.small)
+                    ZoomedSpinner()
                     Text("Loading the conflict…")
                         .typeStyle(.callout)
                         .foregroundStyle(.token(.textTertiary))
@@ -648,7 +652,7 @@ struct ResolverStateView: View {
                         .typeStyle(.callout)
                         .foregroundStyle(.token(.textSecondary))
                     HStack {
-                        Button("Close") { model.controller.closeResolver() }
+                        Button("Close") { model.controller.closeResolver() }.zoomedButton(.bordered)
                         Button("Continue") {
                             model.controller.closeResolver()
                             model.controller.continueOperation()
@@ -688,6 +692,7 @@ struct FallbackView: View {
             .padding(Space.s5)
             .background(ColorToken.surfaceSunken.color, in: RoundedRectangle(cornerRadius: Radius.sm))
             HStack(spacing: Space.s4) { actions }
+                .zoomedButton(.bordered)
                 .controlSize(.large)
         }
         .frame(maxWidth: PanelMetrics.contentColumnMax + 120, alignment: .leading)
@@ -790,6 +795,7 @@ struct InfoStrip: View {
     var body: some View {
         HStack(spacing: Space.s4) {
             Image(systemName: icon)
+                .zoomedLabel()
                 .foregroundStyle(.token(tint))
                 .accessibilityHidden(true)
             Text(text)
@@ -798,6 +804,7 @@ struct InfoStrip: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             Button("Got It", action: dismiss)
+                .zoomedButton(.bordered)
                 .controlSize(.small)
         }
         .padding(Space.s4)

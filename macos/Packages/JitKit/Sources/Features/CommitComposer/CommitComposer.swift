@@ -240,7 +240,7 @@ struct CommitComposerView: View {
                     spoken: "\(model.details.count) characters")
             }
             Toggle("Amend last commit", isOn: $model.amend)
-                .toggleStyle(.checkbox)
+                .zoomedCheckbox()
                 .disabled(model.context.headMessage == nil)
                 .help(model.context.headMessage == nil ? "There is no commit to amend yet" : "Edit the last commit")
             if model.amend && model.context.headIsInUpstream {
@@ -254,8 +254,8 @@ struct CommitComposerView: View {
             }
             if model.showsResetAuthor, let profile = model.profile {
                 Toggle("Reset author to \(profile.author.name)", isOn: $model.resetAuthor)
-                    .toggleStyle(.checkbox)
-                    .typeStyle(.callout)
+                    .zoomedCheckbox()
+                    .font(TypeToken.callout.font)
             }
             if let error = model.error {
                 Label(error, systemImage: "xmark.octagon")
@@ -264,7 +264,7 @@ struct CommitComposerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let output = model.output {
-                DisclosureGroup("Hook output", isExpanded: $showsOutput) {
+                DisclosureGroup(isExpanded: $showsOutput) {
                     ScrollView {
                         Text(DisplayText.sanitize(output, keepNewlines: true))
                             .typeStyle(.monoCaption)
@@ -273,8 +273,9 @@ struct CommitComposerView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 140)
+                } label: {
+                    Text("Hook output").typeStyle(.caption)
                 }
-                .typeStyle(.caption)
             }
         }
     }
@@ -293,7 +294,7 @@ struct CommitComposerView: View {
                 Button("Choose a profile to commit") {
                     NSApp.sendAction(Selector(("showProfileSwitcher:")), to: nil, from: nil)
                 }
-                .buttonStyle(.link)
+                .zoomedButton(.link)
             }
             HStack(spacing: Space.s3) {
                 Button {
@@ -301,7 +302,7 @@ struct CommitComposerView: View {
                 } label: {
                     HStack(spacing: Space.s3) {
                         if model.isCommitting {
-                            ProgressView().controlSize(.small)
+                            ZoomedSpinner()
                         } else if model.justCommitted {
                             Image(systemName: "checkmark")
                         }
@@ -317,7 +318,7 @@ struct CommitComposerView: View {
                     Button("Commit Without Running Hooks…") { confirmsNoVerify = true }
                         .disabled(model.disabledReason != nil)
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Image(systemName: "ellipsis").zoomedLabel()
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)

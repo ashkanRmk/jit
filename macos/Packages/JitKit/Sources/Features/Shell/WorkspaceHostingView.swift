@@ -9,11 +9,28 @@ protocol WorkspaceDraggingHandler: AnyObject {
     func performDrag(_ sender: any NSDraggingInfo) -> Bool
 }
 
-/// SwiftUI must scale its own content and gestures. Counter the canvas transform at the hosting
+/// A view whose geometry depends on the workspace zoom: the canvas tells it when the zoom changes.
+///
+/// SwiftUI must scale its own content and gestures: its hosts counter the canvas transform at the hosting
 /// boundary, then apply the same scale inside SwiftUI so drawing and pointer targets stay together.
+/// AppKit tables re-align their rows with the device pixel grid (`NSView.pixelAligned`).
 @MainActor
 protocol WorkspaceZoomAware: AnyObject {
     func canvasZoomDidChange()
+    /// True for a view that applies the zoom to its own subviews: the canvas does not look below it.
+    var ownsZoomOfSubviews: Bool { get }
+}
+
+extension WorkspaceZoomAware {
+    var ownsZoomOfSubviews: Bool { false }
+}
+
+extension PixelAlignedLabel: WorkspaceZoomAware {
+    func canvasZoomDidChange() { invalidateIntrinsicContentSize() }
+}
+
+extension PixelAlignedImageView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { invalidateIntrinsicContentSize() }
 }
 
 @MainActor
@@ -104,15 +121,18 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
         let saved = hosting.rootView
         hosting.rootView = ScaledWorkspaceContent(
             content: rootView,
-            logicalSize: frame.width > 0 ? NSSize(width: frame.width, height: 0) : nil,
+            logicalSize: frame.width > 0 ? NSSize(width: frame.width, height: 0) : nil, factor: factor,
             naturalHeight: true, measuring: true)
-        let size = hosting.intrinsicContentSize
+        var size = hosting.intrinsicContentSize
         hosting.rootView = saved
+        if frame.width > 0 { size.width = frame.width }
         naturalSize = size
         return NSSize(width: providesIntrinsicWidth ? size.width : NSView.noIntrinsicMetric, height: size.height)
     }
 
     override var fittingSize: NSSize { intrinsicContentSize }
+
+    var ownsZoomOfSubviews: Bool { true }
 
     func canvasZoomDidChange() {
         needsLayout = true
@@ -135,7 +155,12 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
             naturalSize = nil
             if hasIntrinsicSize { invalidateIntrinsicContentSize() }
         }
-        let physical = NSSize(width: size.width * factor, height: size.height * factor)
+        // The frame is a whole number of device pixels in the zoomed canvas; multiplying the zoom back in
+        // leaves rounding noise (279.99999999999994), which SwiftUI would lay out as a different size.
+        let pixels = window?.backingScaleFactor ?? 1
+        let physical = NSSize(
+            width: (size.width * factor * pixels).rounded() / pixels,
+            height: (size.height * factor * pixels).rounded() / pixels)
         if bounds.size != physical { setBoundsSize(physical) }
         if hosting.frame != bounds { hosting.frame = bounds }
         // Replacing the SwiftUI root schedules another layout pass. Only do it when its inputs change.
@@ -160,6 +185,7 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
 }
 
 private struct ScaledWorkspaceContent<Content: View>: View {
+    @Environment(\.displayScale) private var displayScale
     let content: Content
     var logicalSize: NSSize?
     var factor: CGFloat = 1
@@ -168,19 +194,46 @@ private struct ScaledWorkspaceContent<Content: View>: View {
     var measured: (NSSize) -> Void = { _ in }
 
     var body: some View {
-        content
-            .environment(\.workspaceZoomFactor, factor)
-            .frame(width: logicalSize?.width, height: naturalHeight ? nil : logicalSize?.height, alignment: .topLeading)
-            .onGeometryChange(for: NSSize.self) {
-                $0.size
-            } action: {
-                measured($0)
-            }
-            .scaleEffect(factor, anchor: .topLeading)
-            .frame(
-                width: logicalSize.map { $0.width * factor },
-                height: measuring ? nil : logicalSize.map { $0.height * factor },
-                alignment: .topLeading)
+        WholePixelHeight(scale: displayScale * factor) {
+            content
+                .frame(
+                    width: logicalSize?.width, height: naturalHeight ? nil : logicalSize?.height, alignment: .topLeading
+                )
+        }
+        .onGeometryChange(for: NSSize.self) {
+            $0.size
+        } action: {
+            measured($0)
+        }
+        .environment(\.workspaceZoomFactor, factor)
+        // SwiftUI lays this out in logical points and the scale below zooms it. Rounding the layout to
+        // the pixels it will occupy after that scale keeps text, shapes and AppKit controls on the device
+        // pixel grid; rounded to logical points they land between pixels and are resampled (blurred).
+        .environment(\.displayScale, displayScale * factor)
+        .scaleEffect(factor, anchor: .topLeading)
+        .frame(
+            width: logicalSize.map { $0.width * factor },
+            height: measuring ? nil : logicalSize.map { $0.height * factor },
+            alignment: .topLeading)
+    }
+}
+
+/// Gives its content a height of whole device pixels, rounded up.
+///
+/// The measured height becomes the host's intrinsic height, and so its frame. A height between two pixels
+/// (74.5 points) is reported rounded down in one frame and up in the next, so the two never agree and AppKit
+/// ends the app after too many layout passes.
+private struct WholePixelHeight: Layout {
+    let scale: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let size = subviews.first?.sizeThatFits(proposal) else { return .zero }
+        // The small allowance keeps 56.0000001 pixels at 56.
+        return CGSize(width: size.width, height: (size.height * scale - 0.01).rounded(.up) / scale)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }
 

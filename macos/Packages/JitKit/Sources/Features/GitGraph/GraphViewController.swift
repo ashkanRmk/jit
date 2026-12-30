@@ -307,9 +307,27 @@ final class GraphViewController: NSViewController {
         appearanceChanged()
     }
 
+    /// Rows take a whole number of device pixels at every workspace zoom, so no row starts between two pixels
+    /// (which blurs its text). Called again when the pixel grid changes: zoom, or a display with another scale.
+    func applyRowHeight() {
+        let height = tableView.pixelAligned(style.metrics.rowHeight)
+        if tableView.rowHeight != height { tableView.rowHeight = height }
+        // The header is one more row above the first: the same rule keeps its titles sharp.
+        if let header = tableView.headerView, headerHeight > 0 {
+            let aligned = tableView.pixelAligned(headerHeight)
+            if header.frame.height != aligned {
+                header.setFrameSize(NSSize(width: header.frame.width, height: aligned))
+                tableView.enclosingScrollView?.tile()
+            }
+        }
+    }
+
+    /// The system's header height in points, before it is aligned with the pixel grid.
+    private var headerHeight: CGFloat = 0
+
     private func configureTable() {
         tableView.style = .plain
-        tableView.rowHeight = style.metrics.rowHeight
+        applyRowHeight()
         tableView.intercellSpacing = .zero
         tableView.usesAutomaticRowHeights = false
         tableView.allowsMultipleSelection = true
@@ -333,7 +351,9 @@ final class GraphViewController: NSViewController {
         let header = NSTableHeaderView()
         columnsMenu.delegate = self
         header.menu = columnsMenu
+        headerHeight = header.frame.height
         tableView.headerView = header
+        applyRowHeight()
         for kind in columns.order {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(kind.rawValue))
             column.title = kind.title
@@ -852,7 +872,7 @@ final class GraphViewController: NSViewController {
         guard GraphMetrics.forDensity(density) != style.metrics else { return }
         style.metrics = .forDensity(density)
         refsHover.hide(animated: false)
-        tableView.rowHeight = style.metrics.rowHeight
+        applyRowHeight()
         updateGraphColumnWidth()
         tableView.reloadData()
         restoreSelection()
@@ -1815,6 +1835,16 @@ final class GraphTableView: NSTableView, @MainActor NSAccessibilityCustomRotorIt
         guard let view = rowView(atRow: row, makeIfNecessary: true) else { return nil }
         return NSAccessibilityCustomRotor.ItemResult(targetElement: view)
     }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        controller?.applyRowHeight()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        controller?.applyRowHeight()
+    }
+
     private var tracking: NSTrackingArea?
     private var resizingColumn: NSTableColumn?
     private var resizeStart: (x: CGFloat, width: CGFloat)?
@@ -1919,3 +1949,7 @@ final class GraphTableView: NSTableView, @MainActor NSAccessibilityCustomRotorIt
 }
 
 extension GraphViewController: NSMenuItemValidation {}
+
+extension GraphTableView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { controller?.applyRowHeight() }
+}

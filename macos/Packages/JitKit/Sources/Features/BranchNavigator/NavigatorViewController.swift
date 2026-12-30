@@ -390,16 +390,29 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
         return cell
     }
 
+    /// Rows on whole device pixels: the source list's own spacing between sections is in points.
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        let id = NSUserInterfaceItemIdentifier("navigatorRow")
+        if let row = outlineView.makeView(withIdentifier: id, owner: nil) as? PixelAlignedTableRowView { return row }
+        let row = PixelAlignedTableRowView()
+        row.identifier = id
+        return row
+    }
+
     /// Section rows are taller: the extra height is the gap between two section containers.
     func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
         // `rowHeight` follows the system's sidebar icon size.
+        var height = outlineView.rowHeight
         if case .section = (item as? NavigatorNode)?.kind {
-            return outlineView.rowHeight + NavigatorOutlineView.sectionGap
+            height += NavigatorOutlineView.sectionGap
+        } else if (item as? NavigatorNode)?.worktree != nil {
+            height += TypeToken.caption.lineHeight + Space.s2
         }
-        if (item as? NavigatorNode)?.worktree != nil {
-            return outlineView.rowHeight + TypeToken.caption.lineHeight + Space.s2
-        }
-        return outlineView.rowHeight
+        // Each row starts where the one above ends, so a row (with its spacing) takes a whole number of
+        // device pixels at every workspace zoom. Rows that end between pixels blur their text, and Auto
+        // Layout's pixel rounding inside their cells may never settle (a layout loop AppKit aborts on).
+        let spacing = outlineView.intercellSpacing.height
+        return outlineView.pixelAligned(height + spacing) - spacing
     }
 
     func outlineViewItemDidExpand(_ notification: Notification) {
@@ -656,7 +669,7 @@ final class NavigatorOutlineView: NSOutlineView {
             var rect = self.rect(ofRow: row).union(self.rect(ofRow: last))
             rect.origin.y += Self.sectionGap
             rect.size.height -= Self.sectionGap
-            rect = rect.insetBy(dx: Space.s3, dy: 0)
+            rect = pixelAligned(rect.insetBy(dx: Space.s3, dy: 0))
             if rect.intersects(clipRect) {
                 let path = NSBezierPath(roundedRect: rect, xRadius: Radius.md, yRadius: Radius.md)
                 fill.setFill()
@@ -675,6 +688,32 @@ final class NavigatorOutlineView: NSOutlineView {
         needsDisplay = true
     }
 
+    /// The show / hide button of a row, on whole device pixels like the row's cell.
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+        pixelAligned(super.frameOfOutlineCell(atRow: row))
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        pixelGridDidChange()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        pixelGridDidChange()
+    }
+
+    /// Row heights are whole device pixels (`heightOfRowByItem`): ask for them again when the pixel grid
+    /// changes (workspace zoom, a move to a display with another backing scale).
+    private func pixelGridDidChange() {
+        guard window != nil, numberOfRows > 0 else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<numberOfRows))
+        }
+        needsDisplay = true
+    }
+
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if event.keyCode == 36 || event.keyCode == 76 {  // Return / Enter
@@ -687,15 +726,19 @@ final class NavigatorOutlineView: NSOutlineView {
     }
 }
 
+extension NavigatorOutlineView: WorkspaceZoomAware {
+    func canvasZoomDidChange() { pixelGridDidChange() }
+}
+
 /// Glyph, name, and trailing tracking info.
-final class NavigatorCellView: NSTableCellView {
-    private let icon = NSImageView()
+final class NavigatorCellView: PixelAlignedTableCellView {
+    private let icon = PixelAlignedImageView()
     private let addTag = NSButton()
     private var createTag: (() -> Void)?
-    private let title = NSTextField(labelWithString: "")
-    private let badge = NSTextField(labelWithString: "")
+    private let title = PixelAlignedLabel(labelWithString: "")
+    private let badge = PixelAlignedLabel(labelWithString: "")
     private let dot = NSView()
-    private let pin = NSImageView()
+    private let pin = PixelAlignedImageView()
     /// Section titles sit in their container, below the gap at the top of a section row.
     private lazy var sectionOffset = title.centerYAnchor.constraint(equalTo: centerYAnchor)
     /// Section rows keep clear of the system's show / hide chevron at their trailing edge.
@@ -719,10 +762,11 @@ final class NavigatorCellView: NSTableCellView {
         addTag.title = ""
         addTag.imagePosition = .imageOnly
         addTag.setAccessibilityLabel("Create tag at HEAD")
-        for view in [icon, title, badge, dot, pin, addTag] as [NSView] {
+        for view in [icon, title, badge, dot, pin] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        addSubview(addTag)  // Placed by `layout()`.
         imageView = icon
         textField = title
         title.lineBreakMode = .byTruncatingMiddle
@@ -733,10 +777,6 @@ final class NavigatorCellView: NSTableCellView {
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         NSLayoutConstraint.activate([
-            addTag.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(Space.s4 + IconSize.md)),
-            addTag.centerYAnchor.constraint(equalTo: title.centerYAnchor),
-            addTag.widthAnchor.constraint(equalToConstant: IconSize.md + Space.s2),
-            addTag.heightAnchor.constraint(equalToConstant: IconSize.md + Space.s2),
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Space.s1),
             icon.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             sectionOffset,
@@ -758,6 +798,26 @@ final class NavigatorCellView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     @objc private func addTagClicked() { createTag?() }
+
+    /// The action button is placed here, on whole device pixels, and not by constraints. A borderless button
+    /// is taller than the rectangle Auto Layout centres (5 pt above, 3 pt below for the trash glyph); under a
+    /// fractional workspace zoom that frame never settled: it flipped between two rounding results on every
+    /// layout pass until AppKit gave up and aborted the app (90% zoom on a 1x display).
+    override func layout() {
+        super.layout()
+        let side = IconSize.md + Space.s2
+        let inset = Space.s4 + IconSize.md
+        let x = userInterfaceLayoutDirection == .rightToLeft ? inset : bounds.maxX - inset - side
+        // The same frame Auto Layout gave it: the button's own margins around a square centred on the title.
+        let square = NSRect(x: x, y: title.frame.midY - side / 2, width: side, height: side)
+        let target = pixelAligned(addTag.frame(forAlignmentRect: square))
+        let current = addTag.frame
+        let moved =
+            abs(current.minX - target.minX) + abs(current.minY - target.minY) + abs(current.width - target.width)
+            + abs(current.height - target.height)
+        // Compared with a tolerance: the zoom's coordinate conversions carry rounding noise.
+        if moved > 0.01 { addTag.frame = target }
+    }
 
     func configure(
         _ node: NavigatorNode, pinned: Bool, canCreateTag: Bool = true, createTag: (() -> Void)? = nil,

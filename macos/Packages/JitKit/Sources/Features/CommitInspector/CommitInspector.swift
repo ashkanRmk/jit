@@ -202,8 +202,6 @@ final class InspectorModel {
 /// Inspector content (opaque `surface.panel`, design §3.4).
 struct CommitInspectorView: View {
     let model: InspectorModel
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.workspaceZoomFactor) private var zoom
 
     var body: some View {
         Group {
@@ -263,9 +261,6 @@ struct CommitInspectorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ColorToken.surfacePanel.color.ignoresSafeArea())
-        // The workspace scales this view after SwiftUI lays it out. Round the inspector's layout
-        // against the display pixels its text and AppKit controls will occupy at this zoom.
-        .environment(\.displayScale, displayScale * zoom)
     }
 }
 
@@ -524,13 +519,13 @@ private struct CompareHeader: View {
                 } label: {
                     Image(systemName: "arrow.left.arrow.right")
                 }
-                .buttonStyle(.borderless)
+                .zoomedButton(.borderless)
                 .help("Swap")
                 .accessibilityLabel("Swap comparison")
             }
             Picker("", selection: Bindable(model).compareMode) {
-                Text("Changes on B since common ancestor").tag(CompareMode.sinceMergeBase)
-                Text("Direct difference").tag(CompareMode.direct)
+                Text("Changes on B since common ancestor").zoomedLabel().tag(CompareMode.sinceMergeBase)
+                Text("Direct difference").zoomedLabel().tag(CompareMode.direct)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
@@ -555,7 +550,7 @@ private struct FilesSection: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                if model.showsSpinner { ProgressView().controlSize(.small) }
+                if model.showsSpinner { ZoomedSpinner() }
                 Spacer(minLength: 0)
                 Text(totals)
                     .typeStyle(.monoCaption)
@@ -841,10 +836,11 @@ struct FilePathText: View {
     var prefix: String?
     let directory: String
     let name: String
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let leading = (prefix ?? "") + (directory.isEmpty ? "" : directory + "/")
-        FilePathLayout {
+        FilePathLayout(pixels: displayScale) {
             Text(leading)
                 .foregroundStyle(.token(.textTertiary))
                 .lineLimit(1)
@@ -864,20 +860,26 @@ struct FilePathText: View {
 struct FilePathLayout: Layout {
     /// Below this the folders would be an ellipsis and a letter: show the name alone.
     static let minimumFolders: CGFloat = 36
+    /// Device pixels per point. The name starts a whole number of pixels after the folders: between two pixels
+    /// SwiftUI would draw it narrower than it is, with an ellipsis in it.
+    var pixels: CGFloat = 1
+
+    private func foldersWidth(_ width: CGFloat) -> CGFloat { (width * pixels - 0.01).rounded(.up) / pixels }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count == 2 else { return .zero }
         let folders = subviews[0].sizeThatFits(.unspecified)
         let name = subviews[1].sizeThatFits(.unspecified)
-        let ideal = folders.width + name.width
+        let ideal = foldersWidth(folders.width) + name.width
         return CGSize(width: min(ideal, proposal.width ?? ideal), height: max(folders.height, name.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
-        let widths = Self.widths(
-            available: bounds.width, folders: subviews[0].sizeThatFits(.unspecified).width,
+        var widths = Self.widths(
+            available: bounds.width, folders: foldersWidth(subviews[0].sizeThatFits(.unspecified).width),
             name: subviews[1].sizeThatFits(.unspecified).width)
+        widths.folders = (widths.folders * pixels + 0.01).rounded(.down) / pixels
         subviews[0].place(
             at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
             proposal: ProposedViewSize(width: widths.folders, height: bounds.height))
@@ -887,6 +889,8 @@ struct FilePathLayout: Layout {
     }
 
     static func widths(available: CGFloat, folders: CGFloat, name: CGFloat) -> (folders: CGFloat, name: CGFloat) {
+        // The zoom's scaling and its inverse leave rounding noise: a path that just fits is not a narrow one.
+        if folders + name <= available + 0.01 { return (folders, name) }
         let nameWidth = min(name, available)
         var foldersWidth = min(folders, available - nameWidth)
         if foldersWidth < min(folders, minimumFolders) { foldersWidth = 0 }

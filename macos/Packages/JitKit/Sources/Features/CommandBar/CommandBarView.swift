@@ -165,7 +165,7 @@ struct BarAction: View {
             VStack(spacing: Space.s1) {
                 Group {
                     if isRunning {
-                        ProgressView().controlSize(.small)
+                        ZoomedSpinner()
                     } else {
                         Image(systemName: symbol).symbolSize(IconSize.md - 2, weight: .medium)
                     }

@@ -154,6 +154,7 @@ struct GraphBar: View {
     private var searchField: some View {
         HStack(spacing: Space.s3) {
             Image(systemName: "magnifyingglass")
+                .zoomedLabel()
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField("Search  (text, sha:, author:, ref:)", text: Bindable(model).searchText)
@@ -180,7 +181,7 @@ struct GraphBar: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .zoomedButton(.plain)
                 .accessibilityLabel("Clear search")
             }
         }
@@ -199,14 +200,14 @@ struct GraphBar: View {
             Button {
                 controller.nextMatch(forward: false)
             } label: {
-                Image(systemName: "chevron.up")
+                Image(systemName: "chevron.up").zoomedLabel()
             }
             .help("Previous match (⇧⌘G)")
             .disabled(model.matches.isEmpty)
             Button {
                 controller.nextMatch(forward: true)
             } label: {
-                Image(systemName: "chevron.down")
+                Image(systemName: "chevron.down").zoomedLabel()
             }
             .help("Next match (⌘G)")
             .disabled(model.matches.isEmpty)
@@ -219,7 +220,7 @@ struct GraphBar: View {
                 Divider()
                 deepSearchItems
             } label: {
-                Image(systemName: "line.3.horizontal.decrease")
+                Image(systemName: "line.3.horizontal.decrease").zoomedLabel()
             }
             .menuIndicator(.hidden)
             .help("Filter and search options")
@@ -371,6 +372,7 @@ private struct ErrorBanner: View {
     var body: some View {
         HStack(spacing: Space.s4) {
             Image(systemName: "exclamationmark.triangle.fill")
+                .zoomedLabel()
                 .foregroundStyle(.token(.statusDanger))
                 .accessibilityHidden(true)
             Text("History could not be read: \(error.summary)")
@@ -378,7 +380,7 @@ private struct ErrorBanner: View {
                 .foregroundStyle(.token(.textPrimary))
                 .lineLimit(2)
             Spacer()
-            Button("Retry", action: retry)
+            Button("Retry", action: retry).zoomedButton(.bordered)
         }
         .padding(Space.s5)
         .background(ColorToken.surfaceRaised.color, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))

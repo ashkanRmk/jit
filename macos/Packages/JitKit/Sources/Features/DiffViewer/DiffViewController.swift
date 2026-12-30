@@ -354,6 +354,7 @@ struct DiffChromeView: View {
             if let banner = model.banner {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
                     Image(systemName: "info.circle")
+                        .zoomedLabel()
                         .foregroundStyle(.token(.statusInfo))
                         .accessibilityHidden(true)
                     Text(banner)
@@ -366,7 +367,7 @@ struct DiffChromeView: View {
                     } label: {
                         Image(systemName: "xmark")
                     }
-                    .buttonStyle(.borderless)
+                    .zoomedButton(.borderless)
                     .accessibilityLabel("Dismiss")
                 }
                 .padding(Space.s4)
@@ -379,6 +380,7 @@ struct DiffChromeView: View {
         .sheet(item: Binding(get: { model.pendingDiscard }, set: { if $0 == nil { model.cancelDiscard() } })) {
             request in
             LineDiscardSheet(request: request, cancel: model.cancelDiscard, confirm: model.confirmDiscard)
+                .outsideWorkspaceZoom()
         }
         .onChange(of: findRequest) {
             showsFind = true
@@ -580,6 +582,7 @@ struct DiffChromeView: View {
         if showsFind {
             HStack(spacing: Space.s2) {
                 Image(systemName: "magnifyingglass")
+                    .zoomedLabel()
                     .foregroundStyle(.token(.textSecondary))
                     .accessibilityHidden(true)
                 TextField("Find", text: $model.query)
@@ -710,13 +713,13 @@ struct DiffMessageView: View {
         case .idle:
             EmptyView()
         case .loading:
-            if model.showsSpinner { ProgressView().controlSize(.small).accessibilityLabel("Loading diff") }
+            if model.showsSpinner { ZoomedSpinner().accessibilityLabel("Loading diff") }
         case .failed(let message):
             VStack(spacing: Space.s4) {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .typeStyle(.callout)
                     .foregroundStyle(.token(.statusDanger))
-                Button("Reload") { model.reload() }
+                Button("Reload") { model.reload() }.zoomedButton(.bordered)
             }
             .padding(.top, DiffChromeView.height + Space.s8)
         case .loaded:
