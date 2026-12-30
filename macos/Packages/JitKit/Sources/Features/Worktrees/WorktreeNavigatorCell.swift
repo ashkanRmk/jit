@@ -4,10 +4,10 @@ import GitCore
 
 /// A checkout's folder and branch share two lines, so either remains readable in a narrow sidebar.
 @MainActor
-final class WorktreeNavigatorCell: NSTableCellView {
-    private let icon = NSImageView()
-    private let name = NSTextField(labelWithString: "")
-    private let detail = NSTextField(labelWithString: "")
+final class WorktreeNavigatorCell: PixelAlignedTableCellView {
+    private let icon = PixelAlignedImageView()
+    private let name = PixelAlignedLabel(labelWithString: "")
+    private let detail = PixelAlignedLabel(labelWithString: "")
 
     init() {
         super.init(frame: .zero)

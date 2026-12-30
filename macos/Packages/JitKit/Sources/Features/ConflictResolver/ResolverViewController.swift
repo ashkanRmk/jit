@@ -69,7 +69,7 @@ final class PaneSource: CodeLinesDataSource {
 final class ResolverPaneView: NSView, CodeLinesDelegate {
     let codeView = CodeLinesView()
     let source: PaneSource
-    private let title = NSTextField(labelWithString: "")
+    private let title = PixelAlignedLabel(labelWithString: "")
     private let scroll = NSScrollView()
     var onSelectSegment: ((Int) -> Void)?
 

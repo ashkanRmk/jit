@@ -80,6 +80,62 @@ architecture lint. The live 150% view was reviewed for inspector headings, autho
 command-bar symbols; Path/Tree interaction and zoom reset were exercised. The rebuilt QA app remains open
 on the repository for review. All seven zoom steps retain correct styled-button pointer targets.
 
+## Pixel-grid follow-up
+
+Found on 2026-12-30 on a 3440×1440 display at 1× backing scale: at every zoom level but 100%, part of
+the sidebar, the commit inspector and the command bar was soft, and at 90% the app aborted at launch
+with a commit selected (`NSGenericException`: more layout passes than views in the window).
+
+Cause: the zoom is a geometric magnification, so the device scale is zoom × backing scale. Views are
+laid out in whole points; at a fractional device scale their layers start between device pixels and
+Core Animation resamples them. Auto Layout rounds alignment rects to the magnified pixel grid but
+then adds each control's alignment insets in points, which moves labels, image views and borderless
+buttons off the grid again. In `NavigatorCellView` the trash button's frame flipped between two
+rounding results on every pass, which is the 90% abort.
+
+Changes:
+
+- `DesignSystem/PixelGrid.swift`: `NSView.devicePixelsPerPoint` and `pixelAligned(_:)` for lengths,
+  rects (relative to the view's own origin, because ancestors move during a zoom change) and insets;
+  `PixelAlignedLabel`, `PixelAlignedImageView`, `PixelAlignedTableRowView`, `PixelAlignedTableCellView`.
+- Sidebar: row heights, row and cell frames, section backgrounds and the disclosure cell are aligned;
+  the trash button is placed in `layout()` rather than by constraints. The graph table aligns its row
+  and header heights. Both re-align when the window, the backing scale or the zoom changes.
+- SwiftUI hosts: the host's physical size is rounded to backing pixels, and `displayScale` is
+  multiplied by the zoom for every workspace view (it was the inspector only) and divided again inside
+  the font-scaled content. `WorkspaceZoomAware.ownsZoomOfSubviews` stops the zoom walk at a host.
+
+Measured with the app's own window contents, 1180×760, commit selected: drawn layers whose origin is
+between device pixels, before → after.
+
+| Zoom | 1× display | 2× display |
+| --- | --- | --- |
+| 75% | 76 → 16 of 297 | 60 → 14 of 297 |
+| 80% | 100 → 21 of 279 | — → 21 of 283 |
+| 90% | abort at launch (3 of 3) → 20 of 261 | — → 17 of 269 |
+| 100% | 8 → 1 of 248 | — → 0 of 248 |
+| 110% | 91 → 20 | — → 18 of 232 |
+| 125% | 63 → 14 of 200 | 52 → 12 of 200 |
+| 150% | 51 → 12 of 185 | — → 0 of 185 |
+
+The fixed build also launched without an abort at 960×640, 1400×900 and 2000×1100 on the 1× display
+at all six non-100% levels (18 launches), and three times at 90%. "—" was not measured.
+
+Not fixed: the layers that remain are inside system controls (the search field's label and button,
+the segmented picker, SF Symbol image layers with fractional natural sizes), and at 80/90/110% a text
+label keeps a fractional height with its top edge aligned.
+
+Tests: `PixelGridTests` checks the helper at every zoom level and, in a real window on a real
+repository, that sidebar rows, graph rows, navigator cells, labels, image views and cell buttons sit
+within 0.01 device pixel of the grid at all seven levels. `PixelGridTests`, `ZoomTypographyTests` and
+`WorkspaceInteractionTests` pass (10 tests). Lint passes. The full package run recorded 58 issues,
+none new. 51 are snapshot comparisons that fail identically on an untouched export of `HEAD` on this
+host: 47 of the 51 rendered images are pixel-identical between the two trees, three graph images
+differ by at most 2 of 255 levels in a strip under the toolbar, and one command-palette image differs
+in a 66×32-pixel box in the window's top-left corner. The other seven (four in `WorkingDirectoryTests`,
+one each in `ProcessRunnerTests`, `FrameworkTests` and `RemoteOperationTests`, all waits or time
+budgets) passed when re-run alone.
+
 ## 0.0.9 release verification
 
 Full Xcode 27.2 and XcodeGen became available for release verification, superseding the initial CLT-only

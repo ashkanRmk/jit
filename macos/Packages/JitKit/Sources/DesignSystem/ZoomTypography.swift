@@ -55,6 +55,7 @@ private struct ZoomFontModifier: ViewModifier {
     let font: Font
     @Environment(\.workspaceZoomFactor) private var zoom
     @Environment(\.isInsideZoomFontLayout) private var nested
+    @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
         let scale = nested ? 1 : zoom
@@ -62,6 +63,9 @@ private struct ZoomFontModifier: ViewModifier {
             content
                 .font(font.scaled(by: zoom))
                 .environment(\.isInsideZoomFontLayout, true)
+                // The workspace rounds layout to zoomed pixels (`displayScale` × zoom). Inside the inverse
+                // transform one point is one display point again, so text measures against real pixels.
+                .environment(\.displayScale, displayScale / scale)
                 .scaleEffect(1 / scale, anchor: .topLeading)
         }
     }

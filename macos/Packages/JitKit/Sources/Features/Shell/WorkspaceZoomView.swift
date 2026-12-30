@@ -33,11 +33,11 @@ final class WorkspaceZoomView: NSScrollView {
         layoutSubtreeIfNeeded()
         if let documentView {
             func updateHosts(_ view: NSView) {
-                if let host = view as? any WorkspaceZoomAware {
-                    host.canvasZoomDidChange()
-                } else {
-                    for child in view.subviews { updateHosts(child) }
-                }
+                let aware = view as? any WorkspaceZoomAware
+                aware?.canvasZoomDidChange()
+                // A SwiftUI host scales everything below it itself.
+                guard aware?.ownsZoomOfSubviews != true else { return }
+                for child in view.subviews { updateHosts(child) }
             }
             updateHosts(documentView)
             layoutSubtreeIfNeeded()
