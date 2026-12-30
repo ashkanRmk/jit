@@ -36,8 +36,7 @@ import Testing
     }
 
     func snapshot(_ handle: RepositoryHandle) async throws -> StatusSnapshot {
-        _ = try await handle.status()
-        return try #require(await handle.lastSnapshot())
+        try await handle.read().snapshot
     }
 
     func bytes(_ repo: TestRepo, _ path: String) throws -> Data {
@@ -245,7 +244,7 @@ import Testing
         let status = try await handle.status()
         #expect(status.summary?.staged == 1)
         #expect(status.summary?.unstaged == 0)
-        #expect(status.revision == (try await handle.lastSnapshot())?.revision)
+        #expect(try await handle.read().changedFiles.entries.count == 1)
     }
 
     // MARK: Write gate
@@ -352,8 +351,7 @@ import Testing
     func open(_ repo: TestRepo) async throws -> StatusSnapshot {
         let engine = GitEngine(configuration: repo.sandbox.engineConfiguration())
         let handle = try await engine.openRepository(at: URL(fileURLWithPath: repo.path))
-        _ = try await handle.status()
-        return try #require(await handle.lastSnapshot())
+        return try await handle.read().snapshot
     }
 
     func index(_ snapshot: StatusSnapshot, _ path: String) throws -> Int {
@@ -465,5 +463,12 @@ import Testing
         #expect(snapshot.summary.untracked == names.count + 1)
         #expect(snapshot.summary.changedFiles == names.count + 1)
         #expect(snapshot.entries.hasUnstagedChange(at: try index(snapshot, "untracked dir/")))
+    }
+}
+
+extension RepositoryReading {
+    /// Everything `git status` reported, in one value (non-bare repositories).
+    fileprivate var snapshot: StatusSnapshot {
+        StatusSnapshot(branch: status.branch, entries: changedFiles.entries, summary: status.summary ?? StatusSummary())
     }
 }

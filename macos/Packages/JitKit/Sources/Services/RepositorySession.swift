@@ -24,9 +24,26 @@ public enum StatusDot: Sendable, Equatable {
     }
 }
 
-/// Why a refresh happens (diagnostics and tests).
+/// Why a refresh happens.
 public enum RefreshReason: Sendable, Equatable {
-    case initialLoad, activation, fileSystem, user
+    /// The file system reported a change, or watching has just started.
+    case fileSystem
+    /// Jit ran something that may have changed the repository.
+    case mutation
+    /// The tab became visible again: changes made meanwhile were not watched.
+    case activation
+    /// The user asked for it.
+    case user
+    /// macOS dropped file-system events.
+    case missedEvents
+
+    /// Views reload every file, even those whose stamp shows no change (ADR-0064).
+    var renewsStamps: Bool {
+        switch self {
+        case .fileSystem, .mutation: false
+        case .activation, .user, .missedEvents: true
+        }
+    }
 }
 
 /// One repository tab's live state (design §4.1). Owns the `RepositoryHandle` and, while active, the
@@ -51,6 +68,10 @@ public final class RepositorySession {
     public private(set) var lifecycle: Lifecycle = .unloaded
     public private(set) var info: RepositoryInfo?
     public private(set) var status: RepositoryStatus?
+    /// The changed files with their stamps: which of them a view must read again. Separate from `status`, so
+    /// saving an already modified file reaches only the views that show files. `nil` until the first status
+    /// and after `suspend()`.
+    public private(set) var changedFiles: ChangedFiles?
     public private(set) var error: GitCoreError?
     /// Number of completed status refreshes (diagnostics: churn measurements, tests).
     public private(set) var refreshCount = 0
@@ -98,6 +119,7 @@ public final class RepositorySession {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var pendingInvalidation: Set<InvalidationKind> = []
     @ObservationIgnored private var refreshQueued = false
+    @ObservationIgnored private var pendingRenewal = false
     @ObservationIgnored private var writeSequence: UInt64 = 0
 
     private static let log = Logger(subsystem: "jit.app", category: "session")
@@ -170,6 +192,7 @@ public final class RepositorySession {
     public func suspend() {
         guard lifecycle == .inactive else { return }
         lifecycle = .suspended
+        changedFiles = nil
         if let handle { Task { await handle.releaseCaches() } }
     }
 
@@ -291,7 +314,7 @@ public final class RepositorySession {
         defer {
             if let index = pendingWrites.firstIndex(of: token) { pendingWrites.remove(at: index) }
             // Refresh whether or not Git succeeded: a failed command may still have changed something.
-            scheduleRefresh(refresh, reason: .user)
+            scheduleRefresh(refresh, reason: .mutation)
         }
         let outcome: Result<T, GitCoreError>
         do throws(GitCoreError) {
@@ -322,9 +345,9 @@ public final class RepositorySession {
                 // Request watching before the first status. When registration finishes, reconcile once
                 // more to include changes made while macOS was registering the stream.
                 self.startWatching()
-                let status = try await handle.status()
+                let reading = try await handle.read()
                 guard !Task.isCancelled else { return }
-                self.apply(status)
+                self.apply(reading)
                 self.lifecycle = .active
                 // Requests made before the handle existed (stash list for the command bar) run now.
                 self.loadStashes()
@@ -345,19 +368,22 @@ public final class RepositorySession {
     /// One refresh in flight plus at most one queued; invalidations accumulate while one runs.
     func scheduleRefresh(_ kinds: some Sequence<InvalidationKind>, reason: RefreshReason) {
         pendingInvalidation.formUnion(kinds)
+        if reason.renewsStamps { pendingRenewal = true }
         guard refreshTask == nil else {
             refreshQueued = true
             return
         }
         guard let handle else { return }
         let invalidation = pendingInvalidation
+        let renewal = pendingRenewal
         pendingInvalidation = []
+        pendingRenewal = false
         refreshTask = Task {
             let started = ContinuousClock.now
-            await handle.invalidate(invalidation)
+            await handle.invalidate(invalidation, renewingStamps: renewal)
             do throws(GitCoreError) {
-                let status = try await handle.status()
-                if !Task.isCancelled { self.apply(status) }
+                let reading = try await handle.read()
+                if !Task.isCancelled { self.apply(reading) }
             } catch .cancelled {
             } catch {
                 if !Task.isCancelled { self.fail(error) }
@@ -384,18 +410,21 @@ public final class RepositorySession {
         refreshQueued = false
     }
 
-    private func apply(_ newStatus: RepositoryStatus) {
+    private func apply(_ reading: RepositoryReading) {
+        let newStatus = reading.status
         refreshCount += 1
         if newStatus.operation != status?.operation
             || (newStatus.summary?.conflicted ?? 0) != (status?.summary?.conflicted ?? 0)
         {
             refreshOperationState()
         }
-        Self.log.debug(
-            "status refresh #\(self.refreshCount, privacy: .public) revision \(newStatus.revision, privacy: .public)")
+        Self.log.debug("status refresh #\(self.refreshCount, privacy: .public)")
+        let tabChanged = newStatus != status || error != nil
         if error != nil { error = nil }
+        // Both change in one main-actor turn, so an observer of either sees the matching other.
         if newStatus != status { status = newStatus }
-        onChange?(self)
+        if reading.changedFiles != changedFiles { changedFiles = reading.changedFiles }
+        if tabChanged { onChange?(self) }
     }
 
     private func fail(_ newError: GitCoreError) {
@@ -428,7 +457,7 @@ public final class RepositorySession {
         }
         watcherStartTask = nil
         if running {
-            scheduleRefresh(InvalidationKind.allCases, reason: .activation)
+            scheduleRefresh(InvalidationKind.allCases, reason: .fileSystem)
         } else {
             watcher = nil
         }
@@ -449,7 +478,7 @@ public final class RepositorySession {
             fail(.pathNotFound(path: path))
             return
         }
-        scheduleRefresh(batch.kinds, reason: .fileSystem)
+        scheduleRefresh(batch.kinds, reason: batch.missedEvents ? .missedEvents : .fileSystem)
         if !batch.kinds.isDisjoint(with: [.refs, .head]) { history?.refsMayHaveChanged() }
         if !batch.kinds.isDisjoint(with: [.operationState, .index, .head]) { refreshOperationState() }
         if batch.kinds.contains(.refs) { loadStashes() }

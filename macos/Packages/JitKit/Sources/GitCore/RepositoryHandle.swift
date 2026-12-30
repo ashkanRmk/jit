@@ -1,19 +1,25 @@
 import Foundation
 
-/// What the UI shows about an open repository at one revision.
+/// What most of the UI shows about an open repository. Equal values look the same; which files changed, and
+/// whether one changed again, is in `ChangedFiles`.
 public struct RepositoryStatus: Sendable, Equatable {
-    /// The handle's generation this result was computed at.
-    public let revision: UInt64
     public let branch: BranchHeader
     /// `nil` for bare repositories (no working tree).
     public let summary: StatusSummary?
     public let operation: OperationState
 }
 
+/// One consistent reading of a repository: both values come from the same `git status`.
+public struct RepositoryReading: Sendable {
+    public let status: RepositoryStatus
+    /// Empty for bare repositories.
+    public let changedFiles: ChangedFiles
+}
+
 /// The single serialization point for one open repository (ADR-0005, ADR-0007).
 ///
-/// Caches the last status result under a generation counter. `invalidate(_:)` bumps the generation;
-/// `status()` recomputes only when the cache is older than the current generation. Concurrent callers
+/// Caches the last reading under a generation counter. `invalidate(_:)` bumps the generation;
+/// `read()` recomputes only when the cache is older than the current generation. Concurrent callers
 /// share one in-flight computation; a request arriving while a stale computation runs waits for it and
 /// then shares the next one (one in flight + one queued). Results older than the current generation are
 /// never returned.
@@ -22,12 +28,13 @@ public actor RepositoryHandle {
     private nonisolated let engine: GitEngine
 
     private var generation: UInt64 = 1
+    /// Part of every `FileStamp`: a new epoch makes all of them differ.
+    private var stampEpoch = FileStamper.newEpoch()
     private var cachedObjectFormat: ObjectFormat?
     /// LRU of commit details (design §4.6).
     nonisolated let detailsCache = DetailsCache()
-    private var cachedStatus: RepositoryStatus?
-    private var cachedSnapshot: StatusSnapshot?
-    private var inFlight: (generation: UInt64, task: Task<Result<Computed, GitCoreError>, Never>)?
+    private var cached: (generation: UInt64, reading: RepositoryReading)?
+    private var inFlight: (generation: UInt64, task: Task<Result<RepositoryReading, GitCoreError>, Never>)?
     /// Number of status computations started (tests, diagnostics).
     public private(set) var computations = 0
     /// Serializes every mutation of this repository (ADR-0027).
@@ -38,11 +45,6 @@ public actor RepositoryHandle {
 
     public static let recoveryPointLimit = 50
     public internal(set) var recoveryPoints: [RecoveryPoint] = []
-
-    struct Computed: Sendable {
-        let status: RepositoryStatus
-        let snapshot: StatusSnapshot?
-    }
 
     init(info: RepositoryInfo, engine: GitEngine) {
         self.info = info
@@ -77,26 +79,27 @@ public actor RepositoryHandle {
         invalidate(kinds)
     }
 
-    public func invalidate(_ kinds: Set<InvalidationKind>) {
-        guard !kinds.isEmpty else { return }
+    /// - Parameter renewingStamps: also gives every file a new `FileStamp`, so views reload even what looks
+    ///   unchanged.
+    public func invalidate(_ kinds: Set<InvalidationKind>, renewingStamps: Bool = false) {
+        guard !kinds.isEmpty || renewingStamps else { return }
         generation &+= 1
+        if renewingStamps { stampEpoch = FileStamper.newEpoch() }
     }
 
-    /// Drops cached results (memory pressure). The next `status()` recomputes.
+    /// Drops cached results (memory pressure). The next `read()` recomputes.
     public func releaseCaches() {
-        cachedStatus = nil
-        cachedSnapshot = nil
+        cached = nil
         detailsCache.removeAll()
     }
 
-    /// The full parsed status from the last computation, if still cached (Phase 3 reads entries from it).
-    public func lastSnapshot() -> StatusSnapshot? { cachedSnapshot }
+    public func status() async throws(GitCoreError) -> RepositoryStatus { try await read().status }
 
-    public func status() async throws(GitCoreError) -> RepositoryStatus {
+    public func read() async throws(GitCoreError) -> RepositoryReading {
         while true {
             if Task.isCancelled { throw .cancelled }
-            if let cachedStatus, cachedStatus.revision == generation { return cachedStatus }
-            let task: Task<Result<Computed, GitCoreError>, Never>
+            if let cached, cached.generation == generation { return cached.reading }
+            let task: Task<Result<RepositoryReading, GitCoreError>, Never>
             let taskGeneration: UInt64
             if let inFlight {
                 task = inFlight.task
@@ -104,9 +107,9 @@ public actor RepositoryHandle {
             } else {
                 taskGeneration = generation
                 computations += 1
-                let (engine, info) = (self.engine, self.info)
+                let (engine, info, epoch) = (self.engine, self.info, stampEpoch)
                 task = Task { [weak self] in
-                    let result = await Self.compute(engine: engine, info: info, revision: taskGeneration)
+                    let result = await Self.compute(engine: engine, info: info, stampEpoch: epoch)
                     await self?.finish(generation: taskGeneration, result: result)
                     return result
                 }
@@ -118,8 +121,8 @@ public actor RepositoryHandle {
                 task.cancel()
             }
             switch result {
-            case .success(let computed) where computed.status.revision == generation:
-                return computed.status
+            case .success(let reading) where taskGeneration == generation:
+                return reading
             case .success:
                 continue  // stale: the generation moved on while Git ran; share the next computation
             case .failure(.cancelled) where !Task.isCancelled:
@@ -131,12 +134,9 @@ public actor RepositoryHandle {
         }
     }
 
-    private func finish(generation finished: UInt64, result: Result<Computed, GitCoreError>) {
+    private func finish(generation finished: UInt64, result: Result<RepositoryReading, GitCoreError>) {
         if inFlight?.generation == finished { inFlight = nil }
-        if case .success(let computed) = result, finished == generation {
-            cachedStatus = computed.status
-            cachedSnapshot = computed.snapshot
-        }
+        if case .success(let reading) = result, finished == generation { cached = (finished, reading) }
     }
 
     /// Exact status command. `--no-optional-locks` (plus `GIT_OPTIONAL_LOCKS=0` for reads) keeps
@@ -147,17 +147,17 @@ public actor RepositoryHandle {
 
     @concurrent
     private static func compute(
-        engine: GitEngine, info: RepositoryInfo, revision: UInt64
-    ) async -> Result<Computed, GitCoreError> {
+        engine: GitEngine, info: RepositoryInfo, stampEpoch: UInt64
+    ) async -> Result<RepositoryReading, GitCoreError> {
         do throws(GitCoreError) {
             guard let topLevel = info.topLevel else {
                 // Bare: no working tree, so only HEAD and operation state.
                 let head = try await RepositoryDiscovery(engine: engine, timeout: .seconds(30))
                     .resolveHead(in: info.gitDirectory)
                 let status = RepositoryStatus(
-                    revision: revision, branch: BranchHeader(head: head), summary: nil,
+                    branch: BranchHeader(head: head), summary: nil,
                     operation: OperationStateDetector.detect(gitDirectory: info.gitDirectory))
-                return .success(Computed(status: status, snapshot: nil))
+                return .success(RepositoryReading(status: status, changedFiles: .none))
             }
             guard FileManager.default.fileExists(atPath: topLevel) else { throw .pathNotFound(path: topLevel) }
             let command = GitCommand(
@@ -170,12 +170,15 @@ public actor RepositoryHandle {
             }
             if Task.isCancelled { throw .cancelled }
             let snapshot = try Signposts.measure(Signposts.coreStatus) { () throws(GitCoreError) in
-                try StatusParser.parse(output.stdout, revision: revision)
+                try StatusParser.parse(output.stdout)
             }
             let status = RepositoryStatus(
-                revision: revision, branch: snapshot.branch, summary: snapshot.summary,
+                branch: snapshot.branch, summary: snapshot.summary,
                 operation: OperationStateDetector.detect(gitDirectory: info.gitDirectory))
-            return .success(Computed(status: status, snapshot: snapshot))
+            // After Git, before any view reads a file: a later change always gives a later stamp.
+            let files = FileStamper(info: info, topLevel: topLevel, epoch: stampEpoch)
+                .stamp(snapshot.entries, head: snapshot.branch.oid)
+            return .success(RepositoryReading(status: status, changedFiles: files))
         } catch {
             return .failure(error)
         }

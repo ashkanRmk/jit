@@ -9,11 +9,10 @@ import Testing
 /// Working-directory panel (P3.1): sections and rows from real status, display transforms, and the model's
 /// stage/unstage/drag flow through `RepositorySession`.
 @Suite struct WorkingDirectoryTests {
-    func snapshot(_ repo: TestRepo) async throws -> StatusSnapshot {
+    func changedFiles(_ repo: TestRepo) async throws -> ChangedFiles {
         let engine = GitEngine(configuration: repo.sandbox.engineConfiguration())
         let handle = try await engine.openRepository(at: URL(fileURLWithPath: repo.path))
-        _ = try await handle.status()
-        return try #require(await handle.lastSnapshot())
+        return try await handle.read().changedFiles
     }
 
     func committed(_ sandbox: GitSandbox, _ files: [String: String]) async throws -> TestRepo {
@@ -33,7 +32,7 @@ import Testing
         try repo.write("a.txt", "staged and more\n")
         try repo.write("new.txt", "n\n")
 
-        let list = WorkingDirectoryList(snapshot: try await snapshot(repo))
+        let list = WorkingDirectoryList(try await changedFiles(repo))
         #expect(list.staged.map(\.path) == ["a.txt"])
         #expect(list.unstaged.map(\.path).sorted() == ["a.txt", "new.txt"])
         #expect(list.staged[0].isPartial && list.unstaged.first { $0.path == "a.txt" }?.isPartial == true)
@@ -46,7 +45,7 @@ import Testing
         let sandbox = try GitSandbox()
         let repo = try await committed(sandbox, ["old.txt": String(repeating: "same\n", count: 20)])
         try await repo.git("mv", "old.txt", "new.txt")
-        let list = WorkingDirectoryList(snapshot: try await snapshot(repo))
+        let list = WorkingDirectoryList(try await changedFiles(repo))
         let row = try #require(list.staged.first)
         #expect(row.change == .renamed && row.path == "new.txt" && row.originalPath == "old.txt")
         #expect(row.operationPaths == ["old.txt", "new.txt"])
@@ -64,7 +63,7 @@ import Testing
         try await repo.commit("Ours")
         _ = try? await repo.git("merge", "-q", "other")
 
-        let list = WorkingDirectoryList(snapshot: try await snapshot(repo))
+        let list = WorkingDirectoryList(try await changedFiles(repo))
         #expect(list.conflicts.map(\.path) == ["both.txt"])
         #expect(list.conflicts[0].conflict == .bothModified && !list.conflicts[0].canStageOrUnstage)
         #expect(list.staged.isEmpty && list.unstaged.isEmpty)
@@ -77,7 +76,7 @@ import Testing
         try FileManager.default.createSymbolicLink(atPath: repo.path + "/link", withDestinationPath: "run.sh")
         try await repo.git("add", "link")
 
-        let list = WorkingDirectoryList(snapshot: try await snapshot(repo))
+        let list = WorkingDirectoryList(try await changedFiles(repo))
         #expect(list.unstaged.first { $0.path == "run.sh" }?.badges == [.executable(true)])
         #expect(list.staged.first { $0.path == "link" }?.badges == [.symlink])
     }

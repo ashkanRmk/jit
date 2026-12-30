@@ -78,6 +78,8 @@ public struct StatusEntries: Sendable {
     let xy: [UInt16]
     /// Submodule field: bit 0 = is submodule, 1 = commit changed, 2 = tracked changes, 3 = untracked changes.
     let submodule: [UInt8]
+    /// The whole record of each entry, without the original path of a rename.
+    let records: [Range<Int32>]
     /// Space-separated metadata between `XY` and the path (modes, object names, score), unparsed.
     let metadata: [Range<Int32>]
     let paths: [Range<Int32>]
@@ -85,7 +87,7 @@ public struct StatusEntries: Sendable {
     let originalPaths: [Range<Int32>]
 
     static let empty = StatusEntries(
-        bytes: [], kinds: [], xy: [], submodule: [], metadata: [], paths: [], originalPaths: [])
+        bytes: [], kinds: [], xy: [], submodule: [], records: [], metadata: [], paths: [], originalPaths: [])
 
     public var count: Int { kinds.count }
     public func kind(at index: Int) -> Kind { kinds[index] }
@@ -121,6 +123,30 @@ public struct StatusEntries: Sendable {
     /// The path as Git wrote it (bytes, not normalized); used to build argv without a lossy round trip.
     public func pathBytes(at index: Int) -> ArraySlice<UInt8> {
         bytes[Int(paths[index].lowerBound)..<Int(paths[index].upperBound)]
+    }
+
+    func originalPathBytes(at index: Int) -> ArraySlice<UInt8>? {
+        let range = originalPaths[index]
+        return range.isEmpty ? nil : bytes[Int(range.lowerBound)..<Int(range.upperBound)]
+    }
+
+    func recordBytes(at index: Int) -> ArraySlice<UInt8> {
+        bytes[Int(records[index].lowerBound)..<Int(records[index].upperBound)]
+    }
+
+    /// `.gitattributes` in any folder.
+    func isAttributesFile(at index: Int) -> Bool {
+        let name = pathBytes(at: index).suffix(15)
+        return name.elementsEqual("/.gitattributes".utf8) || name.elementsEqual(".gitattributes".utf8)
+    }
+
+    /// The entry whose path is `path`.
+    public func index(of path: String) -> Int? {
+        let wanted = Array(path.utf8)
+        if let index = paths.indices.first(where: { pathBytes(at: $0).elementsEqual(wanted) }) { return index }
+        // The same name in another Unicode form (file dialogs decompose accents; Git usually composes them).
+        guard wanted.contains(where: { $0 >= 0x80 }) else { return nil }
+        return paths.indices.first { self.path(at: $0) == path }
     }
 
     // MARK: Typed views (P3.1)
@@ -216,7 +242,6 @@ public struct StatusEntries: Sendable {
 
 /// One complete status result.
 public struct StatusSnapshot: Sendable {
-    public let revision: UInt64
     public let branch: BranchHeader
     public let entries: StatusEntries
     public let summary: StatusSummary
@@ -224,15 +249,15 @@ public struct StatusSnapshot: Sendable {
 
 /// Parses `git status --porcelain=v2 -z --branch` output at the byte level.
 public enum StatusParser {
-    public static func parse(_ bytes: [UInt8], revision: UInt64 = 0) throws(GitCoreError) -> StatusSnapshot {
+    public static func parse(_ bytes: [UInt8]) throws(GitCoreError) -> StatusSnapshot {
         var parser = Parser(bytes: bytes)
         try parser.run()
         return StatusSnapshot(
-            revision: revision,
             branch: parser.branch,
             entries: StatusEntries(
                 bytes: bytes, kinds: parser.kinds, xy: parser.xy, submodule: parser.submodule,
-                metadata: parser.metadata, paths: parser.paths, originalPaths: parser.originalPaths),
+                records: parser.records, metadata: parser.metadata, paths: parser.paths,
+                originalPaths: parser.originalPaths),
             summary: parser.summary)
     }
 
@@ -247,6 +272,7 @@ public enum StatusParser {
         var kinds: [StatusEntries.Kind] = []
         var xy: [UInt16] = []
         var submodule: [UInt8] = []
+        var records: [Range<Int32>] = []
         var metadata: [Range<Int32>] = []
         var paths: [Range<Int32>] = []
         var originalPaths: [Range<Int32>] = []
@@ -339,6 +365,7 @@ public enum StatusParser {
             kinds.append(kind)
             xy.append(UInt16(x) << 8 | UInt16(y))
             submodule.append(sub)
+            records.append(Int32(start)..<Int32(end))
             metadata.append(Int32(separators[2] + 1)..<Int32(separators[fields - 1]))
             paths.append(Int32(pathStart)..<Int32(end))
             originalPaths.append(0..<0)
@@ -359,6 +386,7 @@ public enum StatusParser {
             kinds.append(kind)
             xy.append(0)
             submodule.append(0)
+            records.append(Int32(start)..<Int32(end))
             metadata.append(0..<0)
             paths.append(Int32(start + 2)..<Int32(end))
             originalPaths.append(0..<0)

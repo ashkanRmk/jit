@@ -72,7 +72,7 @@ extension RepositoryHandle {
                 "--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all",
                 "--ignore-submodules=none",
             ], limit: 64 * 1024 * 1024)
-        let status = try StatusParser.parse(bytes, revision: 0)
+        let status = try StatusParser.parse(bytes)
         var changes: [ResetChange] = []
         var files: [String: ResetFileState] = [:]
         guard status.entries.count <= 100_000 else {

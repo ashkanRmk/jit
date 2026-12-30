@@ -6,7 +6,7 @@ import Services
 
 /// State of the diff viewer (design §3.3): which target, which layout, the loaded document, search and
 /// change navigation. Loads through `RepositorySession` (reads never take the write gate) and reloads
-/// working-tree diffs when status changes (Observation, no polling).
+/// a working-tree diff when its file changes (Observation, no polling).
 @MainActor @Observable
 public final class DiffViewModel {
     public enum State: Equatable {
@@ -150,6 +150,8 @@ public final class DiffViewModel {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var spinnerTask: Task<Void, Never>?
     @ObservationIgnored private var observing = false
+    /// The version of the target's file that was current when its load started.
+    @ObservationIgnored private var loadedStamp: FileStamp?
 
     /// Where the view options are remembered (`.standard` in the app; tests pass their own suite).
     @ObservationIgnored public let defaults: UserDefaults
@@ -325,6 +327,7 @@ public final class DiffViewModel {
         }
         let options = DiffOptions(ignoreWhitespace: ignoresWhitespace)
         let session = self.session
+        loadedStamp = currentStamp
         loadTask = Task { [weak self] in
             do throws(GitCoreError) {
                 let document = try await session.openDiff(target, options: options)
@@ -340,7 +343,7 @@ public final class DiffViewModel {
                 self.state = .failed(error.summary)
             }
         }
-        observeStatus()
+        observeChangedFiles()
     }
 
     /// Drops the previous file's rows while a switch is still loading or failed.
@@ -402,19 +405,33 @@ public final class DiffViewModel {
     @ObservationIgnored private var debugFocused = false
     @ObservationIgnored private var debugSelected = false
 
-    /// Working-tree diffs follow status; commit diffs never change.
-    private func observeStatus() {
+    /// The stamp of a working-tree target's file; `nil` for commit diffs, which never change.
+    private var currentStamp: FileStamp? {
+        switch target {
+        case .unstaged(let path), .staged(let path, _): session.changedFiles?.stamp(for: path)
+        default: nil
+        }
+    }
+
+    /// Working-tree diffs reload when their own file changes.
+    private func observeChangedFiles() {
         guard !observing else { return }
         observing = true
         withObservationTracking {
-            _ = session.status
+            _ = session.changedFiles
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 self.observing = false
                 switch self.target {
                 case .unstaged, .staged:
-                    self.reload()
+                    var failed = false
+                    if case .failed = self.state { failed = true }
+                    if let stamp = self.currentStamp, stamp != self.loadedStamp || failed {
+                        self.reload()
+                    } else {
+                        self.observeChangedFiles()
+                    }
                 default:
                     break
                 }

@@ -38,7 +38,7 @@ git CLI (installed; bundled from Phase 7)
   in-memory reopen stack (10), and the stores. `TabModel` carries only what the tab strip shows (title,
   branch, status dot); a repository tab also owns a `RepositorySession`.
 - `RepositorySession` (`Services`): lifecycle `unloaded → loading → active ⇄ inactive → suspended`,
-  `closed`; separate observable `info`, `status`, `error`. It owns the `RepositoryHandle` and, while
+  `closed`; separate observable `info`, `status`, `changedFiles`, `error`. It owns the `RepositoryHandle` and, while
   active, the watcher. Only the visible tab of a foreground window is active (`AppModel.setForeground`,
   driven by app activation, miniaturize and occlusion notifications). Memory pressure suspends inactive
   sessions and drops their cached controllers.
@@ -62,13 +62,16 @@ main actor, debounced by one cancellable one-shot task, flushed at quit. Prefere
 2. Opening (⌘O, recents, drop, Finder, `JIT_OPEN`): `GitEngine.openRepository(at:)` discovers once and
    returns a `RepositoryHandle`; the resolved top level focuses an existing tab, replaces the active
    new-tab page, or becomes a new tab.
-3. `RepositorySession` asks the handle for `status()`: one `git --no-optional-locks status
+3. `RepositorySession` asks the handle to `read()`: one `git --no-optional-locks status
    --porcelain=v2 -z --branch` parsed byte-level, plus operation markers read from the git dir. The
-   session publishes `status`; `AppModel` mirrors title/branch/dot into the `TabModel`, recents and the
+   session publishes `status` (branch, counts, operation) and `changedFiles` (the files with a `FileStamp`
+   each, ADR-0064), each only when it differs; `AppModel` mirrors title/branch/dot into the `TabModel`, recents and the
    window title/subtitle.
 4. While active, FSEvents batches are classified into invalidations → `handle.invalidate` → one coalesced
    refresh (ADR-0008). Hiding the tab or leaving the foreground stops the stream and cancels work; coming
    back revalidates once.
+5. The changes panel and the diff viewer follow `changedFiles` and read a file again only when its stamp
+   differs from the one they loaded.
 
 ## Process model (ADR-0005)
 

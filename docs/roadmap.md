@@ -378,6 +378,8 @@ validated editor, private prepared messages, restart-safe continuation and expli
 Direct Edit Message and Drop Commit are implemented locally/unreleased using this engine plus a
 message-only HEAD amend ([report](phases/08-post-v1/progress-commit-surgery.md), ADR-0063). Move,
 squash/fixup and split actions remain planned. Next: additional history filtering or the next surgery slice.
+Views reload only the files whose stamp changed: implemented locally/unreleased
+([report](phases/08-post-v1/progress-file-stamps.md), ADR-0064).
 Worktree management is included in the 0.1.8 source ([guide](features/worktrees.md)): sidebar listing, branch/detached creation, tab opening, move, lock/unlock, safe removal and stale registration pruning.
 The original suggested order for the independent epics was reflog → reset → tags →
 interactive rebase → commit surgery → history filters → worktrees → patches → remotes → branch history →

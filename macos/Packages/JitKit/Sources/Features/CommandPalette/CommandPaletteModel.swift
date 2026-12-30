@@ -70,16 +70,10 @@ final class CommandPaletteModel {
 
     static let recentsKey = "CommandPaletteRecents"
     static let recentLimit = 5
-    /// Tracked-path index per repository (`git ls-files`), kept for the two most recent repositories.
-    private static var fileIndexCache: [(path: String, revision: UInt64, files: TrackedPaths)] = []
 
     init(window: MainWindowController) {
         self.window = window
     }
-
-    /// Memory pressure (ADR-0043): the tracked-path index is rebuilt on next use.
-    static func trimCaches() { fileIndexCache.removeAll() }
-    static var fileIndexCacheCount: Int { fileIndexCache.count }
 
     var recents: [String] {
         get { UserDefaults.standard.stringArray(forKey: Self.recentsKey) ?? [] }
@@ -242,22 +236,16 @@ final class CommandPaletteModel {
 
     // MARK: Lazy sources
 
-    /// First `/` query: loads tracked paths once per repository revision (bounded; off the main actor).
+    /// First `/` query: loads the tracked paths (`GitCore` keeps them until the index changes; off the main actor).
     private func loadFileIndexIfNeeded() {
         guard !fileCandidatesLoaded, fileTask == nil, let workbench = window?.activeWorkbench,
             let handle = workbench.graph?.history?.repository
         else { return }
-        let path = handle.path
-        let revision = workbench.session.status?.revision ?? 0
-        if let cached = Self.fileIndexCache.first(where: { $0.path == path && $0.revision == revision }) {
-            addTracked(cached.files, workbench: workbench)
-            return
-        }
         isIndexingFiles = true
         fileTask = Task { [weak self, weak workbench] in
             let result: Result<TrackedPaths, GitCoreError>
             do throws(GitCoreError) {
-                result = .success(try await handle.trackedPaths(limit: CacheLimits.paletteTrackedPaths))
+                result = .success(try await handle.trackedPaths())
             } catch {
                 result = .failure(error)
             }
@@ -266,11 +254,6 @@ final class CommandPaletteModel {
             self.fileTask = nil
             switch result {
             case .success(let files):
-                Self.fileIndexCache.removeAll { $0.path == path }
-                Self.fileIndexCache.insert((path, revision, files), at: 0)
-                if Self.fileIndexCache.count > CacheLimits.paletteFileIndexRepositories {
-                    Self.fileIndexCache.removeLast()
-                }
                 if let workbench { self.addTracked(files, workbench: workbench) }
             case .failure(let error):
                 self.fileIndexError = error.summary
