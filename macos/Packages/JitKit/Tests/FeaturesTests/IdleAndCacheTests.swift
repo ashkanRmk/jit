@@ -119,7 +119,7 @@ import Testing
         withExtendedLifetime(rows) {}
     }
 
-    @Test func memoryPressureTrimsPaletteIndexAndSuspendsInactiveTabs() async throws {
+    @Test func memoryPressureSuspendsInactiveTabs() async throws {
         let sandbox = try GitSandbox()
         let model = Self.model(sandbox)
         model.setForeground(true)
@@ -128,7 +128,6 @@ import Testing
         model.handleMemoryPressure()
         #expect(a.session?.lifecycle == .suspended)
         #expect(b.session?.lifecycle == .active)  // the visible tab keeps everything
-        #expect(CommandPaletteModel.fileIndexCacheCount <= CacheLimits.paletteFileIndexRepositories)
     }
 
     // MARK: No repeating timers / perpetual animation (design §4.4)

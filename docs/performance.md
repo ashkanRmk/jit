@@ -202,6 +202,11 @@ Reading:
 - **Churn:** coalescing keeps one status in flight plus one queued; a queued refresh now rests as long as the last
   status took (≤ 1 s, one cancellable sleep) so Git runs at most about half the time during a build. Ignore-aware
   event filtering is a Phase 6 option.
+- **Follow-up work per refresh** (2026-12-30, ADR-0064): with the changes panel and a diff open, one event costs
+  1 Git process for an ignored file, 2 for another changed file and 9 for the open file (10 in every case before).
+  Counted by a logging `git` in `FileStampReloadTests` and in the debug app. The stamps add ≈ 20 ms to a status
+  with 10,000 changed files (p50 171–172 → 191–195 ms, n = 21, two alternating runs, release `RepositoryHandle.status()`).
+  With 1,000 files the runs vary more than the stamps cost (before 39.9 and 41.3 ms, after 42.0 and 22.4 ms, n = 41).
 
 ## Phase 0 baseline — 2026-11-09
 

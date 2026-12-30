@@ -29,5 +29,6 @@ FSEvents, kqueue per directory (doesn't scale), relying on `core.fsmonitor` (opt
 ## Consequences
 - Zero callbacks and zero Git runs in the background (verified by a callback counter and idle sampling).
 - Heavy churn in ignored build output still produces coalesced status runs while the tab is visible;
-  ignore-aware filtering is a Phase 6 option if the measured cost (progress.md) matters.
+  ignore-aware filtering is a Phase 6 option if the measured cost (progress.md) matters. Since ADR-0064 such a
+  run costs one Git process: the views reload only files whose stamp changed.
 - Changes made while a tab is hidden appear on its next activation (one revalidation), not live.

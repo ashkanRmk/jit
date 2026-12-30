@@ -122,6 +122,8 @@ public final class RepositoryWatcher: @unchecked Sendable {
     public struct Batch: Sendable, Equatable {
         public var kinds: Set<InvalidationKind> = []
         public var rootChanged = false
+        /// macOS dropped events: anything may have changed.
+        public var missedEvents = false
     }
 
     /// FSEvents callbacks delivered process-wide (debug counter for "no work in background" checks).
@@ -200,9 +202,12 @@ public final class RepositoryWatcher: @unchecked Sendable {
             switch FSEventClassifier.classify(path: path, flags: flags[index], layout: layout) {
             case .ignore: break
             case .invalidate(let kinds): batch.kinds.formUnion(kinds)
-            case .rescan: batch.kinds.formUnion(InvalidationKind.allCases)
+            case .rescan:
+                batch.missedEvents = true
+                batch.kinds.formUnion(InvalidationKind.allCases)
             case .rootChanged:
                 batch.rootChanged = true
+                batch.missedEvents = true
                 batch.kinds.formUnion(InvalidationKind.allCases)
             }
         }

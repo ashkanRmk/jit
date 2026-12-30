@@ -94,6 +94,8 @@ struct WDFile: Sendable, Hashable, Identifiable {
     let badges: [WDBadge]
     let conflict: StatusEntries.ConflictKind?
     let submodule: StatusEntries.SubmoduleState?
+    /// The version of the file this row shows; a different one means its line counts must be read again.
+    var stamp: FileStamp?
 
     var id: String { Self.id(section, path) }
     static func id(_ section: WDSection, _ path: String) -> String { "\(section.rawValue):\(path)" }
@@ -118,12 +120,11 @@ struct WDFile: Sendable, Hashable, Identifiable {
     var canStageOrUnstage: Bool { section != .conflicts }
 }
 
-/// Everything the panel lists for one status snapshot, before filtering and sorting.
+/// Everything the panel lists for one status, before filtering and sorting.
 struct WorkingDirectoryList: Sendable, Equatable {
     var conflicts: [WDFile] = []
     var staged: [WDFile] = []
     var unstaged: [WDFile] = []
-    var revision: UInt64 = 0
 
     static let empty = WorkingDirectoryList()
 
@@ -139,10 +140,10 @@ struct WorkingDirectoryList: Sendable, Equatable {
     var totalRows: Int { conflicts.count + staged.count + unstaged.count }
 
     /// Builds the sections from Git's status (pure; runs off the main thread for large snapshots).
-    init(snapshot: StatusSnapshot) {
-        let entries = snapshot.entries
-        revision = snapshot.revision
+    init(_ changedFiles: ChangedFiles) {
+        let entries = changedFiles.entries
         for index in 0..<entries.count {
+            let stamp = changedFiles.stamp(at: index)
             switch entries.kind(at: index) {
             case .ignored:
                 continue
@@ -151,12 +152,13 @@ struct WorkingDirectoryList: Sendable, Equatable {
                 unstaged.append(
                     WDFile(
                         section: .unstaged, path: path, originalPath: nil, change: .untracked, isPartial: false,
-                        badges: [], conflict: nil, submodule: nil))
+                        badges: [], conflict: nil, submodule: nil, stamp: stamp))
             case .unmerged:
                 conflicts.append(
                     WDFile(
                         section: .conflicts, path: entries.path(at: index), originalPath: nil, change: .conflicted,
-                        isPartial: false, badges: [], conflict: entries.conflict(at: index), submodule: nil))
+                        isPartial: false, badges: [], conflict: entries.conflict(at: index), submodule: nil,
+                        stamp: stamp))
             case .ordinary, .renamedOrCopied:
                 let path = entries.path(at: index)
                 let (x, y) = entries.statusCodes(at: index)
@@ -171,7 +173,7 @@ struct WorkingDirectoryList: Sendable, Equatable {
                             badges: Self.badges(
                                 old: modes.count > 1 ? modes[0] : 0, new: modes.count > 1 ? modes[1] : 0,
                                 submodule: submodule != nil),
-                            conflict: nil, submodule: submodule))
+                            conflict: nil, submodule: submodule, stamp: stamp))
                 }
                 if let change = WDChange(code: y) {
                     unstaged.append(
@@ -180,7 +182,7 @@ struct WorkingDirectoryList: Sendable, Equatable {
                             badges: Self.badges(
                                 old: modes.count > 2 ? modes[1] : 0, new: modes.count > 2 ? modes[2] : 0,
                                 submodule: submodule != nil),
-                            conflict: nil, submodule: submodule))
+                            conflict: nil, submodule: submodule, stamp: stamp))
                 }
             }
         }

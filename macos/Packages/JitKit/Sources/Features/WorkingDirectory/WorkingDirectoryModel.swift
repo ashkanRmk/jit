@@ -4,9 +4,9 @@ import GitCore
 import Observation
 import Services
 
-/// State of the working-directory panel (design §3.1). Follows `RepositorySession.status` through
-/// Observation (no polling) while active; rows are rebuilt off the main actor from the handle's cached
-/// snapshot. Mutations go through `RepositorySession` (write gate, then a status refresh).
+/// State of the working-directory panel (design §3.1). Follows `RepositorySession.changedFiles` through
+/// Observation (no polling) while active; rows are rebuilt off the main actor. Mutations go through
+/// `RepositorySession` (write gate, then a status refresh).
 @MainActor @Observable
 final class WorkingDirectoryModel {
     let session: RepositorySession
@@ -48,7 +48,7 @@ final class WorkingDirectoryModel {
     private(set) var display: [WDSection: [WDItem]] = [:]
 
     @ObservationIgnored var handle: RepositoryHandle? {
-        didSet { if handle !== oldValue, isActive { refresh() } }
+        didSet { if handle !== oldValue, isActive { updateStats() } }
     }
     @ObservationIgnored var openFileHistory: (String) -> Void = { _ in }
     @ObservationIgnored private var isActive = false
@@ -60,6 +60,10 @@ final class WorkingDirectoryModel {
     /// Rows on screen (row `onAppear`/`onDisappear`): line counts are computed for these only.
     @ObservationIgnored private var visible: Set<String> = []
     @ObservationIgnored private var pendingStats: Set<String> = []
+    /// The file version each entry of `stats` was counted for (also kept when Git had no count for it).
+    @ObservationIgnored private var counted: [String: FileStamp] = [:]
+    /// What `list` was built from.
+    @ObservationIgnored private var listed: ChangedFiles?
     @ObservationIgnored private var observing = false
     /// Paths of the files being dragged (set when a drag starts).
     @ObservationIgnored private var dragged: (section: WDSection, files: [WDFile])?
@@ -73,11 +77,11 @@ final class WorkingDirectoryModel {
 
     // MARK: Lifecycle
 
-    /// The WIP row is selected: start following status.
+    /// The WIP row is selected: start following the changed files.
     func activate() {
         guard !isActive else { return }
         isActive = true
-        observeStatus()
+        observeChangedFiles()
         refresh()
     }
 
@@ -86,49 +90,48 @@ final class WorkingDirectoryModel {
         isActive = false
         buildTask?.cancel()
         statsTask?.cancel()
+        statsTask = nil
+        pendingStats = []
         progressTask?.cancel()
         showsProgress = false
     }
 
-    private func observeStatus() {
+    private func observeChangedFiles() {
         guard !observing else { return }
         observing = true
         withObservationTracking {
-            _ = session.status
+            _ = session.changedFiles
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 self.observing = false
                 guard self.isActive else { return }
-                self.observeStatus()
+                self.observeChangedFiles()
                 self.refresh()
             }
         }
     }
 
-    /// Re-reads the handle's snapshot and rebuilds the rows when it changed.
-    func refresh() {
-        guard isActive, let handle else { return }
+    /// Rebuilds the rows when the changed files differ from what is listed.
+    private func refresh() {
+        guard isActive, let changedFiles = session.changedFiles else { return }
         buildTask?.cancel()
+        guard changedFiles != listed else {
+            finishBuild()
+            updateStats()
+            return
+        }
         progressTask?.cancel()
         progressTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard let self, !Task.isCancelled else { return }
             self.showsProgress = true
         }
-        let known = isLoading ? nil : list.revision
         buildTask = Task { [weak self] in
-            guard let snapshot = await handle.lastSnapshot() else {
-                self?.finishBuild()
-                return
-            }
-            if let known, snapshot.revision == known {
-                self?.finishBuild()
-                return
-            }
-            let list = await Task.detached(priority: .userInitiated) { WorkingDirectoryList(snapshot: snapshot) }.value
+            let list = await Task.detached(priority: .userInitiated) { WorkingDirectoryList(changedFiles) }.value
             guard let self, !Task.isCancelled else { return }
-            self.apply(list, branch: snapshot.branch)
+            self.listed = changedFiles
+            self.apply(list)
             self.finishBuild()
         }
     }
@@ -138,19 +141,17 @@ final class WorkingDirectoryModel {
         showsProgress = false
     }
 
-    func apply(_ newList: WorkingDirectoryList, branch: BranchHeader) {
+    private func apply(_ newList: WorkingDirectoryList) {
         let changed = newList != list
         list = newList
         isLoading = false
+        if newList.isClean, let branch = session.status?.branch { loadLastCommitSubject(branch) }
         guard changed else { return }
         rebuildDisplay()
         // Selected rows that no longer exist (a staged file moved to Unstaged) drop out of the selection.
-        let ids = Set(allFiles.map(\.id))
         let shown = Set(display.values.joined().map(\.id))
         selection = selection.filter { shown.contains($0) }
-        // Counts may have changed for any file; keep the old numbers on screen until the new ones arrive.
-        requestStats(for: visible.intersection(ids), replacing: true)
-        if newList.isClean { loadLastCommitSubject(branch) }
+        updateStats()
         #if DEBUG
             // `-JitDiscardSheet <path>`: opens the discard sheet for an unstaged path (screenshots).
             // `-JitOpenDiff <path>`: selects that file so its diff opens (screenshots).
@@ -222,43 +223,70 @@ final class WorkingDirectoryModel {
 
     func rowAppeared(_ file: WDFile) {
         visible.insert(file.id)
-        if stats[file.id] == nil, file.change != .untracked, file.section != .conflicts {
-            requestStats(for: [file.id], replacing: false)
-        }
+        if needsCount(file) { requestStats(for: [file.id]) }
     }
 
     func rowDisappeared(_ file: WDFile) { visible.remove(file.id) }
 
-    /// Coalesces requests from rows appearing in the same layout pass into one Git call per side.
-    private func requestStats(for ids: Set<String>, replacing: Bool) {
+    private func needsCount(_ file: WDFile) -> Bool {
+        file.change != .untracked && file.section != .conflicts
+            && (counted[file.id] == nil || counted[file.id] != file.stamp)
+    }
+
+    /// Recounts the files that changed since they were counted. A visible row keeps its old numbers until the new
+    /// ones arrive; a row off screen loses them and is counted again when it appears.
+    private func updateStats() {
+        var wanted: Set<String> = []
+        var current: Set<String> = []
+        for file in allFiles {
+            guard needsCount(file) else {
+                current.insert(file.id)
+                continue
+            }
+            // Sorted by size, a row that lost its count would jump to the end.
+            if visible.contains(file.id) || (sort == .size && stats[file.id] != nil) { wanted.insert(file.id) }
+        }
+        counted = counted.filter { current.contains($0.key) }
+        let kept = stats.filter { current.contains($0.key) || wanted.contains($0.key) }
+        if kept.count != stats.count { stats = kept }
+        requestStats(for: wanted)
+    }
+
+    /// Coalesces requests from rows appearing in the same layout pass into one Git call per side; requests made
+    /// while Git runs wait for it and share the next call.
+    private func requestStats(for ids: Set<String>) {
         pendingStats.formUnion(ids)
-        guard statsTask == nil || replacing, !pendingStats.isEmpty, let handle else { return }
-        statsTask?.cancel()
+        guard statsTask == nil, !pendingStats.isEmpty, let handle else { return }
         statsTask = Task { [weak self] in
             await Task.yield()
-            guard let self, !Task.isCancelled else { return }
-            let wanted = self.pendingStats
-            self.pendingStats = []
-            let files = self.allFiles.filter {
-                wanted.contains($0.id) && $0.change != .untracked && $0.section != .conflicts
-            }
-            let staged = files.filter { $0.section == .staged }
-            let unstaged = files.filter { $0.section == .unstaged }
-            var found: [String: LineStats] = [:]
-            if !staged.isEmpty,
-                let result = try? await handle.lineStats(staged: true, paths: staged.flatMap(\.operationPaths))
-            {
-                for file in staged { if let value = result[file.path] { found[file.id] = value } }
-            }
-            if !unstaged.isEmpty, let result = try? await handle.lineStats(staged: false, paths: unstaged.map(\.path)) {
-                for file in unstaged { if let value = result[file.path] { found[file.id] = value } }
+            while let self, !Task.isCancelled, !self.pendingStats.isEmpty {
+                await self.countPending(handle)
             }
             guard !Task.isCancelled else { return }
-            self.stats.merge(found) { _, new in new }
-            if self.sort == .size { self.rebuildDisplay() }
-            self.statsTask = nil
-            if !self.pendingStats.isEmpty { self.requestStats(for: [], replacing: false) }
+            self?.statsTask = nil
         }
+    }
+
+    private func countPending(_ handle: RepositoryHandle) async {
+        let wanted = pendingStats
+        pendingStats = []
+        // The stamps are read before Git reads the files: a change in between gives the row a new stamp.
+        let files = allFiles.filter { wanted.contains($0.id) && needsCount($0) }
+        for section in [WDSection.staged, .unstaged] {
+            let side = files.filter { $0.section == section }
+            let paths = section == .staged ? side.flatMap(\.operationPaths) : side.map(\.path)
+            guard !paths.isEmpty,
+                let result = try? await handle.lineStats(staged: section == .staged, paths: paths),
+                !Task.isCancelled
+            else { continue }
+            var next = stats
+            for file in side {
+                next[file.id] = result[file.path]
+                counted[file.id] = file.stamp
+            }
+            if next != stats { stats = next }
+        }
+        if !Task.isCancelled, sort == .size { rebuildDisplay() }
     }
 
     // MARK: Actions

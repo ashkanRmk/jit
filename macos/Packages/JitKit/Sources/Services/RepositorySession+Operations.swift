@@ -40,7 +40,7 @@ extension RepositorySession {
     }
 
     func afterOperation(_ refresh: Set<InvalidationKind>) {
-        scheduleRefresh(refresh, reason: .user)
+        scheduleRefresh(refresh, reason: .mutation)
         if !refresh.isDisjoint(with: [.refs, .head]) { history?.refsMayHaveChanged() }
         refreshOperationState()
         loadWorktrees()
@@ -316,7 +316,7 @@ extension RepositorySession {
         guard let handle else { return .failure(PresentableError.make(.cancelled)) }
         do {
             let hash = try await handle.saveResolution(path, content: content, expected: expected)
-            scheduleRefresh([.worktree], reason: .user)
+            scheduleRefresh([.worktree], reason: .mutation)
             return .success(hash)
         } catch {
             return .failure(PresentableError.make(error))

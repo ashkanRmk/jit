@@ -98,6 +98,20 @@ public struct TestRepo: Sendable {
         try Data(contents.utf8).write(to: url)
     }
 
+    /// Overwrites the first bytes of a file in place and puts its exact modification time back: the edit that
+    /// size, inode and modification time can't show.
+    public func overwriteKeepingModificationTime(_ relativePath: String, with contents: String) throws {
+        let file = path + "/" + relativePath
+        var info = stat()
+        guard lstat(file, &info) == 0 else { throw CocoaError(.fileNoSuchFile) }
+        let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: file))
+        try handle.write(contentsOf: Data(contents.utf8))
+        try handle.close()
+        guard utimensat(AT_FDCWD, file, [info.st_atimespec, info.st_mtimespec], 0) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
     @discardableResult
     public func git(_ arguments: String...) async throws -> String {
         try await sandbox.git(arguments, in: path)

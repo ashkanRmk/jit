@@ -21,7 +21,7 @@ as one `CTLine` (220 MB of glyph advances, ≈ 400 MB of large allocations, 236 
   evicted: 100k commits cost 18 MB and the materialized-row cache is already bounded, so eviction would add
   re-fetch latency for no measurable gain.
 - Memory pressure posts `CacheLimits.trimNotification`: code views release their line caches (storage too),
-  the palette drops its file index, inactive sessions suspend (ADR-0042).
+  the file index of the palette is dropped (kept in `GitCore` since ADR-0064), inactive sessions suspend (ADR-0042).
 
 ## Consequences
 - 5 MB-line diff: 1,218 → 204 MB. Copy, search and line actions still use the full document.
