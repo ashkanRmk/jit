@@ -45,7 +45,10 @@ public struct ChangedFiles: Sendable, Equatable {
     public func stamp(at index: Int) -> FileStamp { stamps[index] }
 
     /// The stamp of the file at `path` (relative to the working tree), listed or not.
-    public func stamp(for path: String) -> FileStamp { entries.index(of: path).map { stamps[$0] } ?? unlisted }
+    /// Git lists an untracked folder instead of the files in it, so such a file has its folder's stamp.
+    public func stamp(for path: String) -> FileStamp {
+        (entries.index(of: path) ?? entries.index(ofFolderContaining: path)).map { stamps[$0] } ?? unlisted
+    }
 
     public static func == (a: Self, b: Self) -> Bool {
         a.digest == b.digest && a.unlisted == b.unlisted && a.stamps.count == b.stamps.count
@@ -109,6 +112,8 @@ struct FileStamper {
             evidence.combine(bytes: entries.recordBytes(at: index))
             if entries.isSubmodule(at: index) { evidence.isCertain = false }
             let path = entries.pathBytes(at: index)
+            // An untracked folder: its own metadata says nothing about edits to the files in it.
+            if path.last == UInt8(ascii: "/") { evidence.isCertain = false }
             evidence.combine(attributes.evidence(forFileAt: path))
             if let original = entries.originalPathBytes(at: index) {
                 evidence.combine(bytes: original)

@@ -151,6 +151,19 @@ import Testing
         #expect(changed(first, second).isEmpty)
     }
 
+    @Test func filesInAnUntrackedFolderNeverMatch() async throws {
+        let f = try await fixture(try GitSandbox())
+        try f.repo.write("new/deep/d.txt", "one\n")
+        let first = try await f.read()
+        #expect(first.entries.index(of: "new/deep/d.txt") == nil)  // Git lists `new/` only
+        try f.repo.write("new/deep/d.txt", "two\n")
+        let second = try await f.read()
+        #expect(first != second)
+        #expect(first.stamp(for: "new/deep/d.txt") != second.stamp(for: "new/deep/d.txt"))
+        #expect(first.stamp(for: "new.txt") == second.stamp(for: "new.txt"))
+        #expect(changed(first, second).isEmpty)
+    }
+
     @Test func renewingStampsChangesEveryFile() async throws {
         let f = try await fixture(try GitSandbox())
         let before = try await f.read()

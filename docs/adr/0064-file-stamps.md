@@ -45,6 +45,8 @@ metadata.
 - The stamp must cover everything `SnapshotToken` compares; otherwise an open diff keeps a stale token and its
   line actions are refused. `viewsAlwaysMatchAFreshReadAfterRandomChanges` checks this against real Git; it
   failed for each of HEAD, file metadata, change time, `.gitattributes` and `info/attributes` when removed.
+- Git lists an untracked folder, not the files in it, and the folder's metadata doesn't change when one of them
+  is edited. Such a folder's stamp therefore equals no other, and a file in it has its folder's stamp.
 - A new view that shows a file's content follows `changedFiles`; one that shows counts or the branch follows
   `status`. Reloading on every event again would undo the gain without making anything more correct.
 - Not covered until ⌘R or a return to the tab: changes outside the repository, such as `~/.gitconfig`,

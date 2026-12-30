@@ -149,6 +149,14 @@ public struct StatusEntries: Sendable {
         return paths.indices.first { self.path(at: $0) == path }
     }
 
+    /// The listed untracked folder (its path ends in `/`) that holds the file at `path`.
+    public func index(ofFolderContaining path: String) -> Int? {
+        paths.indices.first { index in
+            // `String.hasPrefix` also matches the other Unicode form.
+            pathBytes(at: index).last == UInt8(ascii: "/") && path.hasPrefix(self.path(at: index))
+        }
+    }
+
     // MARK: Typed views (P3.1)
 
     /// Staged and unstaged changes in one file.

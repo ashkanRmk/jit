@@ -53,7 +53,9 @@ import Testing
         return condition()
     }
 
-    func scratchDefaults() -> UserDefaults { UserDefaults(suiteName: "jit.tests.\(UUID().uuidString)")! }
+    func scratchDefaults() throws -> UserDefaults {
+        try #require(UserDefaults(suiteName: "jit.tests.\(UUID().uuidString)"))
+    }
 
     /// Unstaged `a.txt` and `b.txt`, staged `s.txt`, an ignored `build/`; panel shown, `a.txt` open.
     func bench(watching: Bool = false) async throws -> Bench {
@@ -73,7 +75,7 @@ import Testing
         panel.handle = session.repository
         panel.activate()
         #expect(try await waitUntil { panel.list.totalRows == 3 })
-        let diff = DiffViewModel(session: session, defaults: scratchDefaults())
+        let diff = DiffViewModel(session: session, defaults: try scratchDefaults())
         diff.open(.unstaged(path: "a.txt"))
         #expect(try await waitUntil { diff.state == .loaded })
         let bench = Bench(repo: repo, git: git, session: session, panel: panel, diff: diff)
@@ -187,6 +189,26 @@ import Testing
         #expect(token.sameState(as: current))
     }
 
+    /// Git lists `new/`, not the open file in it: the diff follows the file, and nothing else is read again.
+    @Test func editingAFileInAnUntrackedFolderReloadsItsDiff() async throws {
+        let bench = try await bench()
+        try bench.repo.write("new/d.txt", "one\n")
+        try await bench.event()
+        bench.showAllRows()
+        try await bench.quiet()
+        bench.git.clear()
+        try bench.repo.write("build/x.o", "1")
+        try await bench.event()
+        #expect(bench.git.commands().count == 1, "\(bench.git.commands())")
+
+        bench.diff.open(.unstaged(path: "new/d.txt"))
+        #expect(try await waitUntil { bench.diff.state == .loaded })
+        #expect(text(bench.diff).contains("+one"))
+        try bench.repo.write("new/d.txt", "one\ntwo\n")
+        try await bench.event()
+        #expect(text(bench.diff).contains("+two"))
+    }
+
     @Test func attributesConfigAndCommitsReloadTheOpenDiff() async throws {
         let bench = try await bench()
         try bench.repo.write(".gitattributes", "*.txt -diff\n")
@@ -233,7 +255,7 @@ import Testing
     }
 
     /// Random changes by other programs: whatever happened, the panel's counts and the open diff end up equal to
-    /// a fresh read, and the diff's token is current. `JIT_PROPERTY_CASES` / `JIT_PROPERTY_SEED` as usual.
+    /// a fresh read, and the token of a diff with lines is current. `JIT_PROPERTY_CASES` / `JIT_PROPERTY_SEED` as usual.
     @Test func viewsAlwaysMatchAFreshReadAfterRandomChanges() async throws {
         let (cases, seed) = SplitMix64.propertyConfiguration(localDefault: 40, ciDefault: 200)
         print("FileStampReloadTests seed \(seed), \(cases) changes")
@@ -284,6 +306,8 @@ import Testing
                 guard bench.diff.state == .loaded, let document = bench.diff.document, document.target == target
                 else { return false }
                 guard document.storage.bytes == truth.storage.bytes else { return false }
+                // A file Git doesn't list has an empty diff: no line to act on, so its token may be older.
+                if truth.storage.bytes.isEmpty { return true }
                 guard let token = document.token, let now = truth.token else { return truth.token == nil }
                 return token.sameState(as: now)
             }
