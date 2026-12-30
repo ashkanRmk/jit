@@ -173,6 +173,7 @@ struct GraphBar: View {
                     return .handled
                 }
                 .accessibilityLabel("Search commits")
+                .zoomedControl()
             if !model.searchText.isEmpty {
                 Button {
                     model.searchText = ""
@@ -224,6 +225,7 @@ struct GraphBar: View {
             }
             .menuIndicator(.hidden)
             .help("Filter and search options")
+            .zoomedControl()
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, Space.s3)

@@ -162,7 +162,8 @@ Chrome text uses the system's fonts. Counts use `.monospacedDigit()`. SF Symbols
 `symbolSize(_:)` and `IconSize` (12 / 16 / 20 / hero 40).
 
 **Everything in the workspace is drawn at its zoomed size.** A plain `Text`, `Image` or system button style is
-drawn at 100% and stretched, which blurs it at every other zoom. Use:
+drawn at 100% and stretched, which blurs it at every other zoom. It must also start on a whole device pixel: a
+picture of the right size that starts between two pixels is spread over both. Use:
 
 | For | Use |
 | --- | --- |
@@ -170,11 +171,17 @@ drawn at 100% and stretched, which blurs it at every other zoom. Use:
 | System buttons | `zoomedButton(.bordered)` instead of `buttonStyle(.bordered)`, or the glass button roles |
 | Checkbox, spinner | `zoomedCheckbox()`, `ZoomedSpinner()` |
 | Label of a menu, picker or toggle | `zoomedLabel()` on the label |
+| Segmented picker, menu, text field | `zoomedControl()`, applied last: drawn by the system at its real size |
 | Content of a `List` row | `zoomedListRow()` |
 | Content of a sheet or popover | `outsideWorkspaceZoom()` |
-| AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` |
+| AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` (never the image view inside SwiftUI: endless layout) |
+| AppKit rows, cells and self-drawing views | `PixelAlignedTableRowView`, `PixelAlignedTableCellView`, `PixelAlignedView` |
+| Shapes and pictures in the graph | `GraphPixels`; pictures are rendered at the size they have on the display |
 
-`SharpnessTests` fails on anything drawn at another resolution than it is shown at. Add new screens to it.
+`ScrollPixelAligner` puts every scrolled list of the workspace back on a whole pixel once it comes to rest.
+
+`SharpnessTests` fails on anything drawn at another resolution than it is shown at, or placed between two
+pixels. Add new screens to it.
 
 ## Metrics
 - Spacing (`Space`): 2, 4, 6, 8, 12, 16, 20, 24, 32, 40.

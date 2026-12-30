@@ -72,6 +72,8 @@ struct ZoomFontLayout: Layout {
 private struct ZoomFontModifier: ViewModifier {
     let font: Font
     var isControlLabel = false
+    /// A whole system control, not a text: it starts exactly on a pixel.
+    var isControl = false
     @Environment(\.workspaceZoomFactor) private var zoom
     @Environment(\.isInsideZoomFontLayout) private var nested
     @Environment(\.isInZoomedListRow) private var inListRow
@@ -98,12 +100,13 @@ private struct ZoomFontModifier: ViewModifier {
         }
         .onGeometryChange(for: CGSize.self) { proxy in
             guard inListRow else {
-                return Self.offsetToPixel(proxy.frame(in: .global).origin, scale: scale, pixels: pixels)
+                return Self.offsetToPixel(
+                    proxy.frame(in: .global).origin, scale: scale, pixels: pixels, isControl: isControl)
             }
             // The list zooms its rows from outside, so the row's own points are not zoomed yet.
             let origin = proxy.frame(in: .named(ZoomedListRowKey.spaceName)).origin
             return Self.offsetToPixel(
-                CGPoint(x: origin.x * scale, y: origin.y * scale), scale: scale, pixels: pixels)
+                CGPoint(x: origin.x * scale, y: origin.y * scale), scale: scale, pixels: pixels, isControl: isControl)
         } action: {
             pixelOffset = $0
         }
@@ -112,7 +115,9 @@ private struct ZoomFontModifier: ViewModifier {
 
 extension ZoomFontModifier {
     /// In the points of the zoomed layout. Coarse steps keep floating-point noise from laying the view out again.
-    nonisolated fileprivate static func offsetToPixel(_ origin: CGPoint, scale: CGFloat, pixels: CGFloat) -> CGSize {
+    nonisolated fileprivate static func offsetToPixel(
+        _ origin: CGPoint, scale: CGFloat, pixels: CGFloat, isControl: Bool
+    ) -> CGSize {
         guard scale != 1, pixels > 0 else { return .zero }
         func offset(_ value: CGFloat, inset: CGFloat) -> CGFloat {
             let position = (value * pixels * 256).rounded() / 256
@@ -120,7 +125,9 @@ extension ZoomFontModifier {
         }
         // Drawing starts at the pixel this rounds to and ends where the frame ends, so what the frame lies
         // inside the pixel is width gained. Less than half a pixel, or it would round to the next one.
-        return CGSize(width: offset(origin.x, inset: 0.4375), height: offset(origin.y, inset: 1 / 32))
+        return CGSize(
+            width: offset(origin.x, inset: isControl ? 0 : 0.4375),
+            height: offset(origin.y, inset: isControl ? 0 : 1 / 32))
     }
 }
 
@@ -153,6 +160,39 @@ private struct ZoomControlLabel: ViewModifier {
         case .small: NSFont.systemFontSize(for: .small)
         default: NSFont.systemFontSize
         }
+    }
+}
+
+/// A system control drawn by the system at its real size, not magnified.
+///
+/// Controls such as a segmented picker place their labels on whole points of their own. The workspace zoom turns
+/// those into fractions of a device pixel, and nothing outside the control can move them back. So the control is
+/// taken out of the zoom, and follows it with the system's own means: the nearest control size, and a zoomed font.
+private struct ZoomControl: ViewModifier {
+    @Environment(\.workspaceZoomFactor) private var zoom
+    @Environment(\.font) private var font
+    @Environment(\.controlSize) private var controlSize
+
+    func body(content: Content) -> some View {
+        content
+            .controlSize(ZoomedControlSize.nearest(controlSize, zoom: zoom))
+            .modifier(
+                ZoomFontModifier(
+                    font: font ?? .system(size: ZoomControlLabel.pointSize(controlSize)), isControl: true))
+    }
+}
+
+/// The system control size that comes nearest to a zoomed one.
+public enum ZoomedControlSize {
+    /// Heights of the system's push buttons and segmented controls (macOS 26).
+    private static let heights: [(size: ControlSize, height: CGFloat)] = [
+        (.mini, 16), (.small, 20), (.regular, 24), (.large, 28), (.extraLarge, 36),
+    ]
+
+    public static func nearest(_ size: ControlSize, zoom: CGFloat) -> ControlSize {
+        guard zoom != 1, let base = heights.first(where: { $0.size == size })?.height else { return size }
+        let wanted = base * zoom
+        return heights.min { abs($0.height - wanted) < abs($1.height - wanted) }?.size ?? size
     }
 }
 
@@ -194,6 +234,10 @@ extension View {
     public func zoomedButton<Base: PrimitiveButtonStyle>(_ base: Base) -> some View {
         buttonStyle(ZoomButtonStyle(base: base))
     }
+
+    /// For a system control in the workspace that draws its own content: a segmented picker, a menu, a text field.
+    /// Apply it last, outside the control's own modifiers.
+    public func zoomedControl() -> some View { modifier(ZoomControl()) }
 
     /// A checkbox for workspace content.
     public func zoomedCheckbox() -> some View { toggleStyle(ZoomCheckboxStyle()) }

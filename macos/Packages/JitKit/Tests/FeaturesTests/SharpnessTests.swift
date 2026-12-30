@@ -9,7 +9,8 @@ import Testing
 @testable import Features
 
 /// Every element of every workspace screen is drawn at the resolution it is shown at, at every zoom level.
-/// (The pixel positions of rows and hosts are `PixelGridTests`.)
+/// It also starts on a whole device pixel. (Rows and hosts: `PixelGridTests`; the graph's own drawing:
+/// `GraphSharpnessTests`.)
 @MainActor @Suite(.serialized) struct SharpnessTests {
     @MainActor struct Stage {
         let controller: MainWindowController
@@ -57,6 +58,9 @@ import Testing
                     window.layoutIfNeeded()
                     await ClosedTabDeallocatesTests.spin(60)
                 }
+                SharpnessAudit.scrollABit(in: window)
+                window.layoutIfNeeded()
+                await ClosedTabDeallocatesTests.spin(200)  // `ScrollPixelAligner.delay`
                 let windows = [window] + window.sheets + (window.childWindows ?? [])
                 for (index, shown) in windows.enumerated() where index == 0 || shown.isVisible {
                     var (soft, drawn) = SharpnessAudit.softLayers(in: shown)
@@ -84,12 +88,15 @@ import Testing
 
     static func repository(_ sandbox: GitSandbox) async throws -> TestRepo {
         let repo = try await sandbox.makeRepository("sharpness")
+        // Enough commits and files (below) that every list scrolls.
+        for index in 1...30 { try await repo.git("commit", "-q", "--allow-empty", "-m", "Change \(index)") }
         try repo.write("code.swift", (1...40).map { "let value\($0) = \($0)" }.joined(separator: "\n") + "\n")
         try repo.write("notes.md", "# Notes\n\nSome *text*.\n\n- one\n- two\n\n```\ncode\n```\n")
         try await repo.commit("First commit\n\nWith a body.")
         try await repo.branch("feature/sharp")
         try repo.write("code.swift", (1...40).map { "let value\($0) = \($0 * 2)" }.joined(separator: "\n") + "\n")
         try repo.write("folder/inner.txt", "inner\n")
+        for index in 1...40 { try repo.write("evals/site/file\(index).mjs", "export default \(index)\n") }
         try await repo.commit("Second commit")
         try await repo.git("tag", "v1.0")
         return repo
@@ -117,6 +124,28 @@ import Testing
         await stage.audit("graph-tree", levels: [.percent125])
         workbench.operations.showReflog()
         await stage.audit("reflog")
+    }
+
+    /// Aligning a list must end: a list at its very end, or one that is put back, is not aligned over and over.
+    @Test func aligningScrolledListsStops() async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await Self.repository(sandbox)
+        let stage = try Stage(sandbox)
+        defer { stage.controller.close() }
+        let workbench = try await stage.open(repo)
+        await Self.settled { !workbench.inspectorModel.files.isEmpty }
+        for level in [PreferencesStore.ZoomLevel.percent75, .percent110, .percent125] {
+            stage.model.preferences.zoomLevel = level
+            await ClosedTabDeallocatesTests.spin(400)
+            SharpnessAudit.scrollABit(in: stage.window)
+            await ClosedTabDeallocatesTests.spin(400)
+            SharpnessAudit.scrollToEnd(in: stage.window)
+            await ClosedTabDeallocatesTests.spin(400)
+            let count = stage.viewport.aligner.alignments
+            #expect(count > 0)
+            await ClosedTabDeallocatesTests.spin(600)
+            #expect(stage.viewport.aligner.alignments == count, "still aligning at \(level)")
+        }
     }
 
     @Test func changesComposerAndDiffAreSharp() async throws {
@@ -220,11 +249,13 @@ import Testing
         graph.searchTextChanged()
         await Self.settled { !graph.viewModel.matches.isEmpty }
         workbench.operations.showToast(title: "Fetched", message: "2 new commits from a remote")
+        await ClosedTabDeallocatesTests.spin(900)  // it slides in
         await stage.audit("graph-search-toast", levels: Self.someLevels)
         workbench.operations.showToast(title: "Push failed", message: "The remote refused it.", failed: true)
         graph.viewModel.searchText = ""
         graph.searchTextChanged()
         graph.showFileHistory(path: "code.swift", isDirectory: false)
+        await ClosedTabDeallocatesTests.spin(900)
         await stage.audit("file-history", levels: Self.someLevels)
         stage.model.toast = nil
         let newer = try #require(ObjectID(hex: try await repo.git("rev-parse", "main")))

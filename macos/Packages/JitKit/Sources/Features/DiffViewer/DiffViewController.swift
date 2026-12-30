@@ -494,6 +494,7 @@ struct DiffChromeView: View {
         .controlSize(.small)
         .fixedSize()
         .help("Show the whole file, or only the changes")
+        .zoomedControl()
     }
 
     private func navigator(showsCount: Bool) -> some View {
@@ -575,6 +576,7 @@ struct DiffChromeView: View {
         .fixedSize()
         .help("Layout and Options")
         .accessibilityLabel("Layout and options")
+        .zoomedControl()
     }
 
     @ViewBuilder
@@ -595,6 +597,7 @@ struct DiffChromeView: View {
                         showsFind = false
                         controller.focusBody()
                     }
+                    .zoomedControl()
                 Text(model.matchSummary)
                     .typeStyle(.caption)
                     .monospacedDigit()
@@ -640,6 +643,7 @@ struct DiffChromeView: View {
         .fixedSize()
         .help("Diff Options")
         .accessibilityLabel("Diff options")
+        .zoomedControl()
     }
 }
 

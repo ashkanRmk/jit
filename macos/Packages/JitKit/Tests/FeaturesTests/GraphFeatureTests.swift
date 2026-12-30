@@ -133,13 +133,35 @@ func testObjectID(_ digit: Character) -> ObjectID {
         #expect(metrics.columnWidth(lanes: 2) == metrics.leadingInset * 2 + metrics.laneSpacing * 2)
     }
 
-    @Test func pixelSnappingKeepsLinesCrisp() {
-        // 1.5 pt at 2× = 3 px (odd): centre on a half pixel.
-        let x2 = GraphMetrics.snap(20.3, width: 1.5, scale: 2)
-        #expect((x2 * 2).truncatingRemainder(dividingBy: 1) == 0.5)
-        // 1 pt at 1× (odd): half pixel; 2 pt at 1× (even): whole pixel.
-        #expect(GraphMetrics.snap(20.3, width: 1, scale: 1) == 20.5)
-        #expect(GraphMetrics.snap(20.3, width: 2, scale: 1) == 20)
+    /// Every edge of the discs, bars, lines and pills is on a device pixel at every zoom, density and display.
+    @Test func geometryIsWholeDevicePixels() {
+        for metrics in [GraphMetrics.compact, .comfortable] {
+            for display: CGFloat in [1, 2] {
+                for zoom: CGFloat in [0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5] {
+                    let scale = display * zoom
+                    // Row heights are aligned before they get here.
+                    let height = (metrics.rowHeight * scale).rounded() / scale
+                    let pixels = GraphPixels(metrics, height: height, scale: scale)
+                    let x = pixels.center(metrics.laneX(3))
+                    #expect(abs(x - metrics.laneX(3)) <= 0.5 / scale + 0.0001)
+                    #expect(abs(pixels.mid - height / 2) <= 0.5 / scale + 0.0001)
+                    #expect(abs(pixels.nodeDiameter - metrics.nodeDiameter) <= 1 / scale + 0.0001)
+                    let connector = pixels.connector(from: 0, to: x)
+                    for (name, edge) in [
+                        ("disc left", x - pixels.nodeDiameter / 2),
+                        ("disc top", pixels.mid - pixels.nodeDiameter / 2),
+                        ("line left", x - pixels.edgeWidth / 2),
+                        ("merge top", pixels.mid - pixels.mergeDotDiameter / 2),
+                        ("ring", pixels.nodeRing), ("pill top", pixels.mid - pixels.pillHeight / 2),
+                        ("pill bottom", pixels.mid + pixels.pillHeight / 2), ("connector", connector.minY),
+                        ("connector height", connector.height),
+                    ] {
+                        let device = edge * scale
+                        #expect(abs(device - device.rounded()) < 0.0001, "\(name) at \(zoom) × \(display)")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -241,7 +263,7 @@ func testObjectID(_ digit: Character) -> ObjectID {
     @MainActor @Test func avatarCacheReusesImagesUntilAppearanceChanges() throws {
         let style = GraphStyle(density: .comfortable)
         _ = style.update(appearance: try #require(NSAppearance(named: .aqua)))
-        let key = GraphStyle.AvatarKey(initials: "AR", authorSlot: 3, laneSlot: 1, diameter: 22, scale: 2)
+        let key = GraphStyle.AvatarKey(initials: "AR", authorSlot: 3, laneSlot: 1, diameter: 22, ring: 2, scale: 2)
         let first = try #require(style.avatar(key))
         #expect(first.width == 44 && first.height == 44)
         #expect(style.avatar(key) === first)

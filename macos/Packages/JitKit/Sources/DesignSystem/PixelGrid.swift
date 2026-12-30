@@ -80,9 +80,19 @@ open class PixelAlignedLabel: NSTextField {
     }
 }
 
-/// An image view for the zoomed workspace. See the note above.
+/// An image view for the zoomed workspace. See the note above. For AppKit parents only: in a SwiftUI host its insets
+/// and the host's layout never agree, and AppKit ends the app after too many layout passes.
 open class PixelAlignedImageView: NSImageView {
     open override var alignmentRectInsets: NSEdgeInsets { pixelAligned(super.alignmentRectInsets) }
+
+    open override func layout() {
+        super.layout()
+        for view in subviews {
+            let target = pixelAligned(view.frame)
+            // Compared with a tolerance: the zoom's coordinate conversions carry rounding noise.
+            if !view.frame.isNearly(target) { view.frame = target }
+        }
+    }
 
     open override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -95,50 +105,168 @@ open class PixelAlignedImageView: NSImageView {
     }
 }
 
-extension NSView {
-    /// `frame` (in the superview's coordinates) with each edge on the nearest device pixel.
-    fileprivate func pixelAlignedFrame(_ frame: NSRect) -> NSRect {
-        guard window != nil, let superview else { return frame }
-        return superview.pixelAligned(frame)
+extension NSRect {
+    fileprivate func isNearly(_ other: NSRect) -> Bool {
+        abs(minX - other.minX) + abs(minY - other.minY) + abs(width - other.width) + abs(height - other.height) < 0.01
+    }
+}
+
+/// Keeps a view that a table places on the device pixel grid.
+///
+/// A table stacks its rows, and its columns' cells, in points, and a source list adds its own insets and space
+/// between sections, so under the workspace zoom they rarely start on a whole pixel. Each edge moves to the
+/// nearest pixel; two views that share an edge move it to the same pixel, so no gap opens between them.
+///
+/// The table sets a frame once and not again when only the zoom or the display changes, so the frame it asked
+/// for is kept, and aligned again then.
+@MainActor private struct RequestedFrame {
+    private var requested: NSRect?
+    private(set) var isAligning = false
+
+    mutating func request(_ frame: NSRect) { requested = frame }
+    mutating func request(origin: NSPoint, in view: NSView) {
+        requested = NSRect(origin: origin, size: requested?.size ?? view.frame.size)
+    }
+    mutating func request(size: NSSize, in view: NSView) {
+        requested = NSRect(origin: requested?.origin ?? view.frame.origin, size: size)
+    }
+    mutating func begin() { isAligning = true }
+    mutating func end() { isAligning = false }
+
+    /// The requested frame with each edge on the nearest device pixel of the superview.
+    func aligned(in view: NSView) -> NSRect? {
+        guard let requested else { return nil }
+        guard view.window != nil, let superview = view.superview else { return requested }
+        return superview.pixelAligned(requested)
     }
 }
 
 /// A table row that sits on the device pixel grid.
-///
-/// A table stacks its rows in points, and a source list adds its own space between sections, so under the
-/// workspace zoom a row rarely starts on a whole pixel. Each edge moves to the nearest pixel; two rows that
-/// share an edge move it to the same pixel, so no gap opens between them.
 open class PixelAlignedTableRowView: NSTableRowView {
+    private var tableFrame = RequestedFrame()
+
+    /// Aligns the frame again: the zoom or the display changed.
+    public func pixelGridDidChange() {
+        guard let target = tableFrame.aligned(in: self) else { return }
+        tableFrame.begin()
+        defer { tableFrame.end() }
+        super.frame = target
+    }
+
     open override var frame: NSRect {
         get { super.frame }
-        set { super.frame = pixelAlignedFrame(newValue) }
+        set {
+            tableFrame.request(newValue)
+            pixelGridDidChange()
+        }
     }
 
     open override func setFrameOrigin(_ newOrigin: NSPoint) {
-        super.setFrameOrigin(pixelAlignedFrame(NSRect(origin: newOrigin, size: frame.size)).origin)
+        if tableFrame.isAligning { return super.setFrameOrigin(newOrigin) }
+        tableFrame.request(origin: newOrigin, in: self)
+        pixelGridDidChange()
     }
 
     open override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(pixelAlignedFrame(NSRect(origin: frame.origin, size: newSize)).size)
+        if tableFrame.isAligning { return super.setFrameSize(newSize) }
+        tableFrame.request(size: newSize, in: self)
+        pixelGridDidChange()
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        pixelGridDidChange()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        pixelGridDidChange()
     }
 }
 
-/// A table cell that sits on the device pixel grid.
-///
-/// A table places its cells with whole-point indentation, insets and spacing, which the workspace zoom turns
-/// into fractions of a pixel. Auto Layout rounds a cell's subviews relative to the cell, so a cell between
-/// two pixels puts every label and icon in it between two pixels as well.
+/// A table cell that sits on the device pixel grid. Auto Layout rounds a cell's subviews relative to the cell, so
+/// a cell between two pixels puts every label and icon in it between two pixels as well.
 open class PixelAlignedTableCellView: NSTableCellView {
+    private var tableFrame = RequestedFrame()
+
+    /// Aligns the frame again: the zoom or the display changed.
+    public func pixelGridDidChange() {
+        guard let target = tableFrame.aligned(in: self) else { return }
+        tableFrame.begin()
+        defer { tableFrame.end() }
+        super.frame = target
+    }
+
     open override var frame: NSRect {
         get { super.frame }
-        set { super.frame = pixelAlignedFrame(newValue) }
+        set {
+            tableFrame.request(newValue)
+            pixelGridDidChange()
+        }
     }
 
     open override func setFrameOrigin(_ newOrigin: NSPoint) {
-        super.setFrameOrigin(pixelAlignedFrame(NSRect(origin: newOrigin, size: frame.size)).origin)
+        if tableFrame.isAligning { return super.setFrameOrigin(newOrigin) }
+        tableFrame.request(origin: newOrigin, in: self)
+        pixelGridDidChange()
     }
 
     open override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(pixelAlignedFrame(NSRect(origin: frame.origin, size: newSize)).size)
+        if tableFrame.isAligning { return super.setFrameSize(newSize) }
+        tableFrame.request(size: newSize, in: self)
+        pixelGridDidChange()
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        pixelGridDidChange()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        pixelGridDidChange()
+    }
+}
+
+/// A custom-drawn table cell that sits on the device pixel grid.
+open class PixelAlignedView: NSView {
+    private var tableFrame = RequestedFrame()
+
+    /// Aligns the frame again: the zoom or the display changed.
+    public func pixelGridDidChange() {
+        guard let target = tableFrame.aligned(in: self) else { return }
+        tableFrame.begin()
+        defer { tableFrame.end() }
+        super.frame = target
+    }
+
+    open override var frame: NSRect {
+        get { super.frame }
+        set {
+            tableFrame.request(newValue)
+            pixelGridDidChange()
+        }
+    }
+
+    open override func setFrameOrigin(_ newOrigin: NSPoint) {
+        if tableFrame.isAligning { return super.setFrameOrigin(newOrigin) }
+        tableFrame.request(origin: newOrigin, in: self)
+        pixelGridDidChange()
+    }
+
+    open override func setFrameSize(_ newSize: NSSize) {
+        if tableFrame.isAligning { return super.setFrameSize(newSize) }
+        tableFrame.request(size: newSize, in: self)
+        pixelGridDidChange()
+    }
+
+    open override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        pixelGridDidChange()
+    }
+
+    open override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        pixelGridDidChange()
     }
 }

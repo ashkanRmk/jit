@@ -91,6 +91,7 @@ struct ReflogView: View {
                 } currentValueLabel: {
                     Text(DisplayText.sanitize(Self.branchName(model.ref))).lineLimit(1).zoomedLabel()
                 }
+                .zoomedControl()
                 .frame(maxWidth: ReflogMetrics.refPickerWidth)
                 .accessibilityIdentifier("reflog.reference")
                 Spacer(minLength: 0)
@@ -101,7 +102,7 @@ struct ReflogView: View {
             HStack(spacing: Space.s3) {
                 Picker("View", selection: $model.mode) {
                     ForEach(ReflogModel.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Reflog view")
+                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Reflog view").zoomedControl()
                 Spacer(minLength: 0)
                 Button("Find Lost Commits…", systemImage: "magnifyingglass") { model.findLostCommits() }
                     .zoomedButton(.bordered)
@@ -117,6 +118,7 @@ struct ReflogView: View {
                 }
                 .disabled(model.session.isBusy)
                 .help("Previous committed state \(point.oldOID.prefix(7)). Discarded file edits cannot be recovered.")
+                .zoomedControl()
             }
             if let error = model.session.recoveryJournalError {
                 Text(error).typeStyle(.caption).foregroundStyle(.token(.statusWarning))
@@ -220,6 +222,7 @@ struct ReflogView: View {
                     } label: {
                         Text("More").zoomedLabel()
                     }
+                    .zoomedControl()
                 } else {
                     Text("Select an entry to inspect or recover its commit.").typeStyle(.caption)
                         .foregroundStyle(.token(.textSecondary))

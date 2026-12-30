@@ -52,13 +52,60 @@ public struct GraphMetrics: Sendable, Equatable {
         let compressed = max(0, lanes - maxVisibleLanes)
         return leadingInset * 2 + CGFloat(visible) * laneSpacing + CGFloat(compressed) * compressedLaneSpacing
     }
+}
 
-    /// Snaps a vertical line's x to the device pixel grid so a line of `width` stays crisp.
-    public static func snap(_ x: CGFloat, width: CGFloat, scale: CGFloat) -> CGFloat {
-        let pixels = (width * scale).rounded()
-        let odd = Int(pixels) % 2 == 1
-        let base = (x * scale).rounded(.down) / scale
-        return odd ? base + 0.5 / scale : (x * scale).rounded() / scale
+/// The graph's geometry in whole device pixels, for one row at one zoom and display.
+///
+/// Discs, bars, lines and pills are points in `GraphMetrics`; under the workspace zoom most of them end between two
+/// pixels (a 22 pt disc is 27.5 px at 125 %) and get soft edges. Here every length is a whole number of pixels, and
+/// disc and line widths are both even or both odd, so one centre puts the edges of both on the grid.
+public struct GraphPixels: Sendable, Equatable {
+    /// Device pixels per point.
+    public let scale: CGFloat
+    public let edgeWidth: CGFloat
+    public let nodeDiameter: CGFloat
+    public let nodeRing: CGFloat
+    public let mergeDotDiameter: CGFloat
+    public let pillHeight: CGFloat
+    public let hairline: CGFloat
+    /// The vertical centre of the row's disc, pills and connector.
+    public let mid: CGFloat
+    private let isOdd: Bool
+
+    public init(_ metrics: GraphMetrics, height: CGFloat, scale: CGFloat) {
+        func pixels(_ points: CGFloat) -> CGFloat { max(1, (points * scale).rounded()) }
+        let edge = pixels(metrics.edgeWidth)
+        let isOdd = Int(edge) % 2 == 1
+        /// The nearest whole number of pixels that is odd or even like the line.
+        func matching(_ points: CGFloat) -> CGFloat {
+            let nearest = pixels(points)
+            guard (Int(nearest) % 2 == 1) != isOdd else { return nearest }
+            return points * scale >= nearest || nearest == 1 ? nearest + 1 : nearest - 1
+        }
+        self.scale = scale
+        self.isOdd = isOdd
+        edgeWidth = edge / scale
+        nodeDiameter = matching(metrics.nodeDiameter) / scale
+        nodeRing = pixels(metrics.nodeRing) / scale
+        mergeDotDiameter = matching(metrics.mergeDotDiameter) / scale
+        pillHeight = matching(metrics.pillHeight) / scale
+        hairline = pixels(1) / scale
+        let half: CGFloat = isOdd ? 0.5 : 0
+        mid = ((height / 2 * scale - half).rounded() + half) / scale
+    }
+
+    /// The centre nearest to `x` for a disc or a vertical line.
+    public func center(_ x: CGFloat) -> CGFloat {
+        let half: CGFloat = isOdd ? 0.5 : 0
+        return ((x * scale - half).rounded() + half) / scale
+    }
+
+    /// `length` or position as a whole number of pixels.
+    public func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+
+    /// The horizontal connector between a row's labels and its disc.
+    public func connector(from x0: CGFloat, to x1: CGFloat) -> CGRect {
+        CGRect(x: x0, y: snap(mid), width: max(0, x1 - x0), height: hairline)
     }
 }
 

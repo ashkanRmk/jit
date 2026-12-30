@@ -6,20 +6,25 @@ import DesignSystem
 /// Finds drawn layers the window server has to resample, which is what a blurred label or icon is.
 ///
 /// A layer with contents holds a bitmap drawn at `contentsScale` pixels per point. It is sharp only when that
-/// equals the device pixels one of its points covers on screen (every enclosing transform included).
+/// equals the device pixels one of its points covers on screen (every enclosing transform included), and when the
+/// bitmap starts on a whole device pixel. Both are needed: a bitmap of the right size half a pixel off is as
+/// blurred as one of the wrong size. What a view draws *inside* its bitmap is for the view's own tests
+/// (`GraphSharpnessTests`).
 @MainActor
 enum SharpnessAudit {
     struct SoftLayer: CustomStringConvertible {
         let kind: String
         /// Pixels per point the bitmap was drawn with, and pixels per point it covers on screen.
         let drawn, shown: CGFloat
+        /// Distance from the bitmap's corner to the nearest whole device pixel.
+        let off: CGFloat
         /// In window points from the top left.
         let rect: NSRect
         let owner: String
 
         var description: String {
-            "\(kind) drawn at \((drawn * 1000).rounded() / 1000)×, shown at \((shown * 1000).rounded() / 1000)× "
-                + "at \(rect.integral) in \(owner)"
+            "\(kind) drawn at \((drawn * 1000).rounded() / 1000)×, shown at \((shown * 1000).rounded() / 1000)×, "
+                + "\((off * 1000).rounded() / 1000) px off the grid, at \(rect.integral) in \(owner)"
         }
     }
 
@@ -69,12 +74,56 @@ enum SharpnessAudit {
         else { return nil }
         let unit = layer.convert(CGRect(x: 0, y: 0, width: 1, height: 1), to: top)
         let shown = unit.height * window.backingScaleFactor
-        guard abs(shown - layer.contentsScale) > 0.005 * shown else { return nil }
+        // How far the bitmap's corner is from a whole device pixel.
+        let corner = layer.convert(layer.bounds.origin, to: top)
+        func between(_ value: CGFloat) -> CGFloat {
+            let pixels = value * window.backingScaleFactor
+            return abs(pixels - pixels.rounded())
+        }
+        let atRealSize = abs(shown - window.backingScaleFactor) < 0.005
+        let off = isSystemPlaced(layer, atRealSize: atRealSize) ? 0 : max(between(corner.x), between(corner.y))
+        guard abs(shown - layer.contentsScale) > 0.005 * shown || off > 0.02 else { return nil }
         var rect = layer.convert(layer.bounds, to: top)
         if !(top.contentsAreFlipped()) { rect.origin.y = root.bounds.height - rect.maxY }
         return SoftLayer(
-            kind: String(describing: type(of: layer)), drawn: layer.contentsScale, shown: shown, rect: rect,
-            owner: owner)
+            kind: String(describing: type(of: layer)), drawn: layer.contentsScale, shown: shown, off: off,
+            rect: rect, owner: owner)
+    }
+
+    /// Positions that are the system's own at any zoom: the icon in a search field that isn't magnified, and the plain
+    /// square between two scrollers.
+    private static func isSystemPlaced(_ layer: CALayer, atRealSize: Bool) -> Bool {
+        var view = layer.delegate as? NSView
+        if let view, view.superview is NSScrollView, !(view is NSClipView) { return true }
+        while let current = view {
+            if current is NSSearchField { return atRealSize }
+            if String(describing: type(of: current)) == "NSToolbarItemViewer" { return true }
+            view = current.superview
+        }
+        return false
+    }
+
+    /// Scrolls every list and code view by a fraction of a point, as a trackpad does.
+    static func scrollABit(in window: NSWindow) { scroll(in: window) { bounds, _ in bounds.origin.y += 7.3 } }
+
+    static func scrollToEnd(in window: NSWindow) {
+        scroll(in: window) { bounds, document in bounds.origin.y = document.maxY - bounds.height + 0.3 }
+    }
+
+    private static func scroll(in window: NSWindow, _ change: (inout NSRect, NSRect) -> Void) {
+        func visit(_ view: NSView) {
+            if let scroll = view as? NSScrollView, !(scroll is WorkspaceZoomView), let document = scroll.documentView,
+                document.frame.height > scroll.contentView.bounds.height + 20
+            {
+                let clip = scroll.contentView
+                var bounds = clip.bounds
+                change(&bounds, document.frame)
+                clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+                scroll.reflectScrolledClipView(clip)
+            }
+            view.subviews.forEach(visit)
+        }
+        if let content = window.contentView { visit(content) }
     }
 
     /// Writes the window as PNG with every soft layer outlined (`JIT_UI_EVIDENCE_DIR`).

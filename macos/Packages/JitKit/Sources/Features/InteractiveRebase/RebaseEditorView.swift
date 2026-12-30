@@ -127,6 +127,7 @@ struct RebaseEditorView: View {
                 }
                 .labelsHidden().frame(width: 100)
                 .accessibilityLabel("Action for commit \(index + 1), \(model.commit(for: step)?.subject ?? step.oid)")
+                .zoomedControl()
                 HStack(spacing: Space.s4) {
                     Text(String(step.oid.prefix(7))).typeStyle(.monoCaption).foregroundStyle(.token(.textSecondary))
                     Text(DisplayText.sanitize(model.commit(for: step)?.subject ?? ""))

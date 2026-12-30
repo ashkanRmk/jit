@@ -245,7 +245,8 @@ import Testing
             cellFrame: NSRect(x: 0, y: 0, width: 96, height: 32), maxWidth: 140, in: table)
         for (_, frame) in hover.pillFrames { #expect(frame.minX >= 0 && frame.maxX <= 140) }
         for (a, b) in zip(hover.pillFrames, hover.pillFrames.dropFirst()) { #expect(a.1.maxX <= b.1.minX) }
-        let regions = PillPainter(style: style, slot: 0).regions(labels[0], at: 0, mid: 16, width: 12)
+        let regions = PillPainter(style: style, slot: 0).regions(
+            labels[0], at: 0, pixels: GraphPixels(style.metrics, height: 32, scale: 2), width: 12)
         #expect(regions.allSatisfy { $0.rect.maxX <= 12 })
     }
 

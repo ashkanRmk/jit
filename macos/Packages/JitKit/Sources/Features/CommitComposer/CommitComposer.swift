@@ -325,6 +325,7 @@ struct CommitComposerView: View {
                 .secondaryGlassButton()
                 .fixedSize()
                 .accessibilityLabel("More commit options")
+                .zoomedControl()
             }
             .controlSize(.extraLarge)
         }
