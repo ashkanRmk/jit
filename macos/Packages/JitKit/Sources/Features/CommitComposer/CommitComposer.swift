@@ -188,6 +188,7 @@ struct CommitComposerView: View {
     @FocusState private var focus: Field?
 
     private enum Field { case summary, details }
+    private static let detailsLines = 4...10
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -218,7 +219,7 @@ struct CommitComposerView: View {
             ComposerField(isFocused: focus == .summary, warning: model.summaryWarning) {
                 TextField("Summary", text: $model.summary, prompt: .prompt("Summary"))
                     .textFieldStyle(.plain)
-                    .scaledFont(TypeToken.headline.font)
+                    .scaledField(TypeToken.headline.font)
                     .focused($focus, equals: .summary)
                     .accessibilityLabel("Commit summary")
             } footer: {
@@ -229,9 +230,9 @@ struct CommitComposerView: View {
             }
             ComposerField(isFocused: focus == .details, warning: model.detailsWarning) {
                 TextField("Description", text: $model.details, prompt: .prompt("Description"), axis: .vertical)
-                    .lineLimit(4...10)
+                    .lineLimit(Self.detailsLines)
                     .textFieldStyle(.plain)
-                    .scaledFont(TypeToken.body.font)
+                    .scaledField(TypeToken.body.font, text: model.details, lines: Self.detailsLines)
                     .focused($focus, equals: .details)
                     .accessibilityLabel("Commit description")
             } footer: {

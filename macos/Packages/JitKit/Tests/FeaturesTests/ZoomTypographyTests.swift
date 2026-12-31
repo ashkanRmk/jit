@@ -84,4 +84,75 @@ import Testing
         // Losing the custom layout's first baseline would align the title to the paragraph's bottom.
         #expect(titleY < 10)
     }
+
+    /// SwiftUI sometimes gives a text field the height of the last zoom's font (`FieldRenewal`). The commit
+    /// description was 12 points higher at 100 % after 125 %, and everything above it had moved up.
+    @Test func fieldsHaveTheHeightOfTheirFontAfterEveryZoom() async throws {
+        let world = try await CommitComposerTests().world()
+        let models = (0..<2).map { _ in
+            CommitComposerModel(
+                session: world.session, profiles: world.profiles, drafts: CommitDrafts(location: world.location))
+        }
+        // It is rare: many fields give a zoom many chances, and still only some runs would show it.
+        // `FieldRenewalTests` has the rule itself.
+        let host = WorkspaceHostingView(
+            rootView: Grid {
+                ForEach(0..<2) { _ in GridRow { ForEach(0..<8) { CommitComposerView(model: models[$0 % 2]) } } }
+            })
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: 2400, height: 1200)
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 2400, height: 1200))
+        canvas.addSubview(host)
+        let viewport = WorkspaceZoomView()
+        viewport.documentView = canvas
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = viewport
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        // Not earlier: a composer that appears takes its draft.
+        models[1].details = (1...6).map { "Line \($0)" }.joined(separator: "\n")
+        func fields(in view: NSView) -> [NSTextField] {
+            view.subviews.flatMap { ($0 as? NSTextField).map { [$0] } ?? fields(in: $0) }
+        }
+        func heights() -> [CGFloat] {
+            fields(in: host)
+                .map { $0.convert($0.bounds, to: nil).height.rounded() }
+        }
+        /// Of a summary, an empty description, a summary and a description of six lines.
+        func expected(_ zoom: CGFloat) -> [CGFloat] {
+            let summary = NSFont.systemFont(ofSize: TypeToken.headline.size * zoom, weight: .semibold)
+            let details = NSFont.systemFont(ofSize: TypeToken.body.size * zoom)
+            let layout = NSLayoutManager()
+            let text = NSAttributedString(string: models[1].details, attributes: [.font: details])
+            return [
+                layout.defaultLineHeight(for: summary), layout.defaultLineHeight(for: details) * 4,
+                layout.defaultLineHeight(for: summary),
+                text.boundingRect(with: host.bounds.size, options: .usesLineFragmentOrigin).height,
+            ]
+        }
+        var wrong: [String: Int] = [:]
+        var last: CGFloat = 1
+        for step in 0..<80 {
+            let levels = PreferencesStore.ZoomLevel.allCases.map { CGFloat($0.factor) }.filter { $0 != last }
+            let zoom = levels[(step * 7919 + step / 5) % levels.count]
+            viewport.setZoom(zoom)
+            let expected = expected(zoom)
+            // A field that is measured again has its height a frame later.
+            for _ in 0..<20 {
+                try await Task.sleep(for: .milliseconds(4))
+                if zip(heights().indices, heights()).allSatisfy({ $1 == expected[$0 % 4] }) { break }
+            }
+            let heights = heights()
+            #expect(heights.count == 32)
+            for (index, height) in heights.enumerated() where height != expected[index % 4] {
+                wrong["\(last) -> \(zoom): \(height) not \(expected[index % 4])", default: 0] += 1
+            }
+            last = zoom
+        }
+        #expect(wrong.isEmpty)
+    }
 }

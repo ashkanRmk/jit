@@ -74,8 +74,8 @@ private struct ZoomFontModifier: ViewModifier {
     var isControlLabel = false
     /// A whole system control, not a text: it starts exactly on a pixel.
     var isControl = false
-    /// A text field of one line, whose height is checked (`FieldRenewal`).
-    var isField = false
+    /// Only for a text field: its height is checked (`FieldRenewal`).
+    var field: FieldRenewal.Field?
     @Environment(\.workspaceZoomFactor) private var zoom
     @Environment(\.fontResolutionContext) private var fonts
     @Environment(\.isInsideZoomFontLayout) private var nested
@@ -94,7 +94,7 @@ private struct ZoomFontModifier: ViewModifier {
     private struct Position: Equatable {
         let offset: CGSize
         /// Only of a field, in points of the screen.
-        let fieldHeight: CGFloat?
+        let fieldSize: CGSize?
         /// A wrong height is often the one of the last zoom: without this nothing would have changed.
         let scale: CGFloat
         let check: Int
@@ -113,16 +113,19 @@ private struct ZoomFontModifier: ViewModifier {
                 .environment(\.displayScale, pixels)
                 .scaleEffect(1 / scale, anchor: .topLeading)
         }
-        .onGeometryChange(for: Position.self) { [checks, isControl, isField, inListRow] proxy in
+        .onGeometryChange(for: Position.self) { [checks, isControl, isField = field != nil, inListRow] proxy in
             var origin = proxy.frame(in: inListRow ? .named(ZoomedListRowKey.spaceName) : .global).origin
             // The list zooms its rows from outside, so the row's own points are not zoomed yet.
             if inListRow { origin = CGPoint(x: origin.x * scale, y: origin.y * scale) }
             return Position(
                 offset: Self.offsetToPixel(origin, scale: scale, pixels: pixels, isControl: isControl),
-                fieldHeight: isField ? proxy.size.height * scale : nil, scale: scale, check: checks)
+                fieldSize: isField ? CGSize(width: proxy.size.width * scale, height: proxy.size.height * scale) : nil,
+                scale: scale, check: checks)
         } action: { position in
             let isRenewed =
-                position.fieldHeight.map { renewal.renew(height: $0, font: zoomedFont, zoom: zoom) } ?? false
+                if let size = position.fieldSize, let field {
+                    renewal.renew(size: size, field: field, font: zoomedFont, zoom: zoom)
+                } else { false }
             guard isRenewed || position.offset != pixelOffset else { return }
             pixelOffset = position.offset
             // A zoom change moves a view several times in one frame, and SwiftUI drops the third report: the label kept
@@ -130,7 +133,7 @@ private struct ZoomFontModifier: ViewModifier {
             Task { @MainActor in checks += 1 }
         }
         // A field may have the height of the last zoom, and the report of that may be the one SwiftUI drops.
-        .onChange(of: zoom) { if isField { Task { @MainActor in checks += 1 } } }
+        .onChange(of: zoom) { if field != nil { Task { @MainActor in checks += 1 } } }
     }
 
     private var zoomedFont: NSFont { font.scaled(by: zoom).resolve(in: fonts).ctFont as NSFont }
@@ -142,21 +145,49 @@ private struct ZoomFontModifier: ViewModifier {
 /// at the same address, the field gets the old height without being measured: one zoom step in about seventy
 /// left a filter field at 17 points instead of 23, with its text cut off. The right height is known, and a font whose
 /// size differs by less than anyone can see is measured anew.
-private struct FieldRenewal {
+struct FieldRenewal {
     /// In practice the first one is right. The limit is for a field that is higher for a reason of its own.
     private static let limit = 8
     private var zoom: CGFloat = 1
-    private var count = 0
+    private var renewals = 0
 
-    func factor(at zoom: CGFloat) -> CGFloat { zoom == self.zoom ? 1 + CGFloat(count) / 4_194_304 : 1 }
+    func factor(at zoom: CGFloat) -> CGFloat { zoom == self.zoom ? 1 + CGFloat(renewals) / 4_194_304 : 1 }
 
     /// - Returns: Whether the field gets a new font, and its height has to be looked at again.
-    @MainActor mutating func renew(height: CGFloat, font: NSFont, zoom: CGFloat) -> Bool {
-        guard abs(height - NSLayoutManager().defaultLineHeight(for: font)) > 0.5 else { return false }
+    @MainActor mutating func renew(size: CGSize, field: Field, font: NSFont, zoom: CGFloat) -> Bool {
+        if field.fits(size, font: font) { return false }
         if zoom != self.zoom { self = FieldRenewal(zoom: zoom) }
-        guard count < Self.limit else { return false }
-        count += 1
+        guard renewals < Self.limit else { return false }
+        renewals += 1
         return true
+    }
+
+    /// What decides how high a text field is.
+    struct Field: Equatable {
+        var text = ""
+        /// How many lines it may show.
+        var lines = 1...1
+
+        /// The height of the last font can be the right one for another number of lines, so the lines are counted.
+        @MainActor func fits(_ size: CGSize, font: NSFont) -> Bool {
+            let emptyLine = NSLayoutManager().defaultLineHeight(for: font)
+            func isHigh(_ count: Int, _ line: CGFloat) -> Bool { abs(size.height - CGFloat(count) * line) <= 0.5 }
+            guard lines.count > 1, !text.isEmpty else { return isHigh(lines.lowerBound, emptyLine) }
+            func height(_ text: String, width: CGFloat) -> CGFloat {
+                NSAttributedString(string: text, attributes: [.font: font])
+                    .boundingRect(with: CGSize(width: width, height: 0), options: .usesLineFragmentOrigin).height
+            }
+            // Lines of text can be a point higher than those of an empty field.
+            let line = height("x", width: 0)
+            // More than any field shows. The last line counts even when nothing is on it yet.
+            let shown = String(text.prefix(4000)) + "x"
+            // The field keeps a small margin at its sides, which may just decide where a line wraps.
+            return [0, 4].contains { margin in
+                let count = Int((height(shown, width: size.width - margin) / line).rounded())
+                let visible = min(max(count, lines.lowerBound), lines.upperBound)
+                return isHigh(visible, line) || isHigh(visible, emptyLine)
+            }
+        }
     }
 }
 
@@ -209,7 +240,7 @@ private struct ZoomControlLabel: ViewModifier {
 /// those into fractions of a device pixel, and nothing outside the control can move them back. So the control is
 /// taken out of the zoom, and follows it with the system's own means: the nearest control size, and a zoomed font.
 private struct ZoomControl: ViewModifier {
-    var isField = false
+    var field: FieldRenewal.Field?
     @Environment(\.workspaceZoomFactor) private var zoom
     @Environment(\.font) private var font
     @Environment(\.controlSize) private var controlSize
@@ -224,7 +255,7 @@ private struct ZoomControl: ViewModifier {
             .modifier(
                 ZoomFontModifier(
                     font: font ?? .system(size: ZoomedControlSize.pointSize(controlSize)), isControl: true,
-                    isField: isField))
+                    field: field))
     }
 }
 
@@ -304,7 +335,7 @@ extension View {
     public func zoomedControl() -> some View { modifier(ZoomControl()) }
 
     /// The same for a text field of one line.
-    public func zoomedField() -> some View { modifier(ZoomControl(isField: true)) }
+    public func zoomedField() -> some View { modifier(ZoomControl(field: .init())) }
 
     /// A checkbox for workspace content.
     public func zoomedCheckbox() -> some View { toggleStyle(ZoomCheckboxStyle()) }
@@ -321,6 +352,14 @@ extension View {
 
     /// Render text and font-based symbols at the workspace's destination size without resizing their layout.
     public func scaledFont(_ font: Font) -> some View { modifier(ZoomFontModifier(font: font)) }
+
+    /// The same for a text field without a frame of its own.
+    /// - Parameters:
+    ///   - text: What the field shows. Only needed for more than one line.
+    ///   - lines: How many lines it may show.
+    public func scaledField(_ font: Font, text: String = "", lines: ClosedRange<Int> = 1...1) -> some View {
+        modifier(ZoomFontModifier(font: font, field: .init(text: text, lines: lines)))
+    }
 }
 
 /// The small system spinner for workspace content. The system draws it at 2 pixels per point and no more, so
