@@ -66,8 +66,16 @@ import Testing
         await SharpnessTests.settled { (sidebar.stage.window.firstResponder as? NSTextView)?.isFieldEditor != true }
     }
 
+    /// The app has one keyboard focus. In a full run with tests side by side, a snapshot of the command palette, which
+    /// focuses its own field, takes it away from the test below.
+    private nonisolated static var hasFocusToItself: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["JIT_FULL_SUITE"] == nil || environment["JIT_TEST_SERIAL"] == "1"
+    }
+
     /// Zooming does not take the field away from someone who types.
-    @Test func typingGoesOnThroughAZoom() async throws {
+    @Test(.enabled(if: hasFocusToItself, "another test can take the keyboard focus"))
+    func typingGoesOnThroughAZoom() async throws {
         let sidebar = try await sidebar()
         defer { sidebar.stage.controller.close() }
         let window = sidebar.stage.window
