@@ -143,6 +143,25 @@ final class NavigatorViewController: NSViewController {
         view = root
     }
 
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        fitColumn()
+    }
+
+    /// Gives the column exactly the room there is. The outline's own resizing leaves it up to half a point off after a
+    /// zoom, and other than after zooming the other way.
+    private func fitColumn() {
+        guard let column = outline.tableColumns.first, let clip = outline.enclosingScrollView?.contentView else {
+            return
+        }
+        // A source list has room beside its column, the same on both sides, and between two of them. Both are whole
+        // points, before the outline moves them to a pixel of the zoom level.
+        let rect = outline.rect(ofColumn: 0)
+        let width =
+            clip.bounds.width - (2 * rect.minX).rounded() - (rect.width - column.width).rounded()
+        if width > 0, abs(column.width - width) > 0.01 { column.width = width }
+    }
+
     /// The tab closed: drop the hosted SwiftUI rows (P6.6).
     func tearDown() {
         tagDetailsModel?.cancel(); tagDetailsModel = nil

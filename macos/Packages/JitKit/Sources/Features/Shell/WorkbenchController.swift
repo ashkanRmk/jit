@@ -332,8 +332,10 @@ final class WorkbenchController: NSSplitViewController, SidebarColumnHost {
             sidebar: isSidebarCollapsed ? nil : model.layout.sidebarWidth,
             inspector: isInspectorCollapsed ? nil : model.layout.inspectorWidth,
             available: splitView.bounds.width - divider * CGFloat(max(0, open - 1)))
-        if !isSidebarCollapsed, abs(sidebarWidth - widths.sidebar) > 0.5 {
-            splitView.setPosition(widths.sidebar, ofDividerAt: 0)
+        // On the pixels of the zoom level, or a divider half a point off (one pixel of a Retina display) would stay.
+        let sidebar = splitView.pixelAligned(widths.sidebar)
+        if !isSidebarCollapsed, abs(sidebarWidth - sidebar) > 0.5 / splitView.devicePixelsPerPoint {
+            splitView.setPosition(sidebar, ofDividerAt: 0)
         }
         if let inspectorItem, !inspectorItem.isCollapsed,
             abs(inspectorItem.viewController.view.frame.width - widths.inspector) > 0.5

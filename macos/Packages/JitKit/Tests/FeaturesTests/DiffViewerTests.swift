@@ -270,6 +270,7 @@ import Testing
         let model = DiffViewModel(session: session, defaults: .scratch())
         var cleared = 0
         model.onSourceChange = { if model.source == nil { cleared += 1 } }
+        var sawSpinner = false
         func wait(_ condition: () -> Bool) async throws {
             let deadline = ContinuousClock.now + TimingBudget.latency(.seconds(5))
             while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
@@ -282,10 +283,13 @@ import Testing
         // Synchronously after the switch: still the old rows, already the new title.
         #expect(model.state == .loading && model.source != nil && !model.showsCurrentTarget)
         #expect(model.title == "g.txt")
-        try await wait { model.state == .loaded }
+        try await wait {
+            sawSpinner = sawSpinner || model.showsSpinner
+            return model.state == .loaded
+        }
         #expect(model.showsCurrentTarget && model.document?.files.first?.path == "g.txt")
         // A fast load never shows the empty state (a slow one may, after the spinner delay).
-        if !model.showsSpinner { #expect(cleared == 0) }
+        if !sawSpinner { #expect(cleared == 0) }
         session.close()
     }
 

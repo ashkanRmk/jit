@@ -88,7 +88,9 @@ import Testing
         }
     }
 
-    static func settled(_ condition: () -> Bool) async { #expect(await ClosedTabDeallocatesTests.waitUntil(condition)) }
+    static func settled(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
+        #expect(await ClosedTabDeallocatesTests.waitUntil(condition), sourceLocation: sourceLocation)
+    }
 
     static func repository(_ sandbox: GitSandbox) async throws -> TestRepo {
         let repo = try await sandbox.makeRepository("sharpness")
