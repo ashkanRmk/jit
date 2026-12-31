@@ -249,10 +249,10 @@ import Testing
                 await ClosedTabDeallocatesTests.spin(400)
                 hovered = try surface()
             }
-            withKnownIssue("Someone is typing on this Mac", isIntermittent: true) {
+            withKnownIssue("The pointer of this Mac is hidden", isIntermittent: true) {
                 #expect(abs(hovered - resting) > 0.03, "\(level): nothing shows that the pointer is over the button")
             } when: {
-                TestPointer.isHiddenByTyping
+                TestPointer.isHidden
             }
             try send(.mouseMoved, at: NSPoint(x: center.x - 200, y: center.y))
             var left = try surface()
@@ -673,12 +673,12 @@ import Testing
 
     static func remove() { place = nil }
 
-    /// macOS hides the real pointer from a key press until the mouse moves, and nothing reacts to a pointer then.
-    static var isHiddenByTyping: Bool {
-        func age(_ type: CGEventType) -> CFTimeInterval {
-            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
-        }
-        return age(.keyDown) < age(.mouseMoved)
+    /// Nothing reacts to a pointer that macOS hides: from a key press until the mouse moves, and on a locked screen.
+    static var isHidden: Bool {
+        // Not available in Swift, and there is nothing else that tells.
+        typealias IsVisible = @convention(c) () -> Int32
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGCursorIsVisible") else { return false }
+        return unsafeBitCast(symbol, to: IsVisible.self)() == 0
     }
 }
 
