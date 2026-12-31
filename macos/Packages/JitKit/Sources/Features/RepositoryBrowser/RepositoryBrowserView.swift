@@ -329,9 +329,7 @@ struct VisibilityBadge: View {
             .foregroundStyle(.token(.textSecondary))
             .padding(.horizontal, Space.s3)
             .padding(.vertical, Space.s1)
-            .overlay(
-                Capsule().strokeBorder(ColorToken.borderStrong.color, lineWidth: Border.hairline)
-            )
+            .hairlineBorder(ColorToken.borderStrong.color, in: Capsule())
     }
 
     static func title(_ visibility: RepositoryVisibility) -> String {

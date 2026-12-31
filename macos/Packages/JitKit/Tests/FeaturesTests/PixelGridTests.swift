@@ -99,7 +99,7 @@ import Testing
         // The size the layout loop was found at.
         window.setContentSize(NSSize(width: 1180, height: 760))
         let graph = try #require(controller.activeGraph)
-        let viewport = try #require(window.contentViewController?.view as? WorkspaceZoomView)
+        let viewport = controller.workspace
         let outline = try #require(descendants(of: viewport, as: NavigatorOutlineView.self).first)
         #expect(
             await ClosedTabDeallocatesTests.waitUntil {

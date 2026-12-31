@@ -36,7 +36,7 @@ public enum ChromeShape {
 
 /// Applies Liquid Glass to a custom chrome control, or an opaque chrome surface when Reduce
 /// Transparency is on.
-public struct GlassSurface<S: Shape>: ViewModifier {
+public struct GlassSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     let interactive: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -46,7 +46,7 @@ public struct GlassSurface<S: Shape>: ViewModifier {
         if reduceTransparency || GlassPolicy.opaqueChrome || forcedOpaque {
             content
                 .background(ColorToken.surfaceChromeOpaque.color, in: shape)
-                .overlay(shape.stroke(ColorToken.borderStrong.color, lineWidth: Border.hairline))
+                .hairlineBorder(ColorToken.borderStrong.color, in: shape)
         } else {
             content.glassEffect(.regular.interactive(interactive), in: shape)
         }
@@ -55,7 +55,7 @@ public struct GlassSurface<S: Shape>: ViewModifier {
 
 extension View {
     /// Custom glass for a chrome control. Prefer system components; see the rules above.
-    public func jitGlass<S: Shape>(in shape: S, interactive: Bool = true) -> some View {
+    public func jitGlass<S: InsettableShape>(in shape: S, interactive: Bool = true) -> some View {
         modifier(GlassSurface(shape: shape, interactive: interactive))
     }
 
@@ -147,7 +147,7 @@ public struct FloatingGlassCapsule<Content: View>: View {
 
 /// A floating bar with a subtle semantic tint (the Phase 4 operation banner): tinted Liquid Glass, or an
 /// opaque tinted surface under Reduce Transparency. Text on it uses primary/secondary label colors only.
-public struct TintedGlassBar<S: Shape>: ViewModifier {
+public struct TintedGlassBar<S: InsettableShape>: ViewModifier {
     let shape: S
     let tint: ColorToken
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -157,7 +157,7 @@ public struct TintedGlassBar<S: Shape>: ViewModifier {
         if reduceTransparency || GlassPolicy.opaqueChrome || forcedOpaque {
             content
                 .background(ColorToken.conflictBackground.color, in: shape)
-                .overlay(shape.stroke(tint.color.opacity(0.6), lineWidth: Border.hairline))
+                .hairlineBorder(tint.color.opacity(0.6), in: shape)
         } else {
             content.glassEffect(.regular.tint(tint.color.opacity(0.22)), in: shape)
         }
@@ -166,7 +166,7 @@ public struct TintedGlassBar<S: Shape>: ViewModifier {
 
 extension View {
     /// Tinted glass for a floating status bar (one per surface, never on rows).
-    public func tintedGlassBar<S: Shape>(in shape: S, tint: ColorToken) -> some View {
+    public func tintedGlassBar<S: InsettableShape>(in shape: S, tint: ColorToken) -> some View {
         modifier(TintedGlassBar(shape: shape, tint: tint))
     }
 }

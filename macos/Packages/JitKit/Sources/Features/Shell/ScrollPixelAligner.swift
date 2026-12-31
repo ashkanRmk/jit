@@ -1,4 +1,5 @@
 import AppKit
+import DesignSystem
 
 /// Lets every list and code view in the zoomed workspace come to rest on whole device pixels.
 ///
@@ -17,11 +18,22 @@ final class ScrollPixelAligner: NSObject {
     /// Lists whose rows are checked too: SwiftUI on macOS 26 leaves some where the previous zoom put them.
     private let tables = NSHashTable<NSTableView>.weakObjects()
     private var pending: Task<Void, Never>?
-    /// Where each view was when it was last aligned. One that the system puts back there stays there: the two
-    /// must not take turns forever.
-    private let alignedFrom = NSMapTable<NSClipView, NSValue>.weakToStrongObjects()
+    /// The last correction of each view.
+    private let corrections = NSMapTable<NSClipView, Correction>.weakToStrongObjects()
     /// How many times a position was corrected (tests).
     private(set) var alignments = 0
+
+    private final class Correction {
+        let from: NSPoint
+        let to: NSPoint
+        /// Made for the zoom and the display shown now.
+        var isCurrent = true
+
+        init(from: NSPoint, to: NSPoint) {
+            self.from = from
+            self.to = to
+        }
+    }
 
     /// - Parameter workspace: the zoomed view; its own scroll position is left alone, like clips elsewhere.
     init(workspace: NSScrollView) {
@@ -44,7 +56,9 @@ final class ScrollPixelAligner: NSObject {
 
     /// The zoom or the display changed: every position may be between two pixels now.
     func alignAll() {
-        alignedFrom.removeAllObjects()
+        for case let correction as Correction in corrections.objectEnumerator() ?? NSEnumerator() {
+            correction.isCurrent = false
+        }
         func visit(_ view: NSView) {
             if let clip = view as? NSClipView, clip.superview !== workspace { moved.add(clip) }
             if let table = view as? NSTableView { tables.add(table) }
@@ -71,33 +85,49 @@ final class ScrollPixelAligner: NSObject {
         tables.removeAllObjects()
         for clip in clips {
             let position = clip.bounds.origin
-            if let last = alignedFrom.object(forKey: clip)?.pointValue,
-                abs(last.x - position.x) + abs(last.y - position.y) < 0.0001
-            {
+            let last = corrections.object(forKey: clip)
+            // The system put it back: the two must not take turns forever.
+            if let last, last.isCurrent, Self.isSame(last.from, position) { continue }
+            // Without the last correction, or they would add up: the same list then stood a pixel lower after
+            // zooming in to a level than after zooming out to it.
+            let standing = last.flatMap { Self.isSame($0.to, position) ? $0 : nil }
+            let start = standing?.from ?? position
+            guard let target = Self.aligned(start, of: clip) else { continue }
+            guard !Self.isSame(target, position) else {
+                standing?.isCurrent = true
                 continue
             }
-            guard Self.align(clip) else { continue }
+            clip.scroll(to: target)
+            (clip.superview as? NSScrollView)?.reflectScrolledClipView(clip)
             alignments += 1
-            alignedFrom.setObject(NSValue(point: position), forKey: clip)
+            corrections.setObject(Correction(from: start, to: target), forKey: clip)
         }
     }
 
-    /// Moves the content by less than a pixel, so that its origin is on one. `false`: it already was.
-    private static func align(_ clip: NSClipView) -> Bool {
-        guard let window = clip.window, let document = clip.documentView, let scroll = clip.superview as? NSScrollView
-        else { return false }
+    private static func isSame(_ one: NSPoint, _ other: NSPoint) -> Bool {
+        abs(one.x - other.x) + abs(one.y - other.y) < 0.0001
+    }
+
+    /// The scroll position nearest to `position` that puts the content's origin on a whole pixel.
+    private static func aligned(_ position: NSPoint, of clip: NSClipView) -> NSPoint? {
+        guard let window = clip.window, let document = clip.documentView, clip.superview is NSScrollView
+        else { return nil }
         let scale = window.backingScaleFactor
         let origin = document.convert(document.bounds.origin, to: nil)
-        func missing(_ value: CGFloat) -> CGFloat { ((value * scale).rounded() - value * scale) / scale }
-        let shift = NSPoint(x: missing(origin.x), y: missing(origin.y))
-        // Conversions carry rounding noise, and a hundredth of a pixel shows nothing.
-        guard max(abs(shift.x), abs(shift.y)) * scale > 0.01 else { return false }
-        let zero = clip.convert(NSPoint.zero, from: nil)
+        let zero = clip.convert(NSPoint.zero, to: nil)
+        let offset = clip.convert(
+            NSPoint(x: clip.bounds.origin.x - position.x, y: clip.bounds.origin.y - position.y), to: nil)
+        func missing(_ value: CGFloat) -> CGFloat {
+            let pixels = value * scale
+            // Conversions carry rounding noise, and a hundredth of a pixel shows nothing.
+            let shift = (pixels + PixelGrid.tieBreak).rounded() - pixels
+            return abs(shift) > 0.01 ? shift / scale : 0
+        }
+        // Where the content would be at `position`, in the window.
+        let shift = NSPoint(
+            x: missing(origin.x + offset.x - zero.x), y: missing(origin.y + offset.y - zero.y))
+        let start = clip.convert(NSPoint.zero, from: nil)
         let moved = clip.convert(shift, from: nil)
-        clip.scroll(
-            to: NSPoint(
-                x: clip.bounds.origin.x - (moved.x - zero.x), y: clip.bounds.origin.y - (moved.y - zero.y)))
-        scroll.reflectScrolledClipView(clip)
-        return true
+        return NSPoint(x: position.x - (moved.x - start.x), y: position.y - (moved.y - start.y))
     }
 }

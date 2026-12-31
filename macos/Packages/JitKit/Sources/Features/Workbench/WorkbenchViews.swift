@@ -58,7 +58,7 @@ struct OperationChip: View {
             .padding(.horizontal, Space.s4)
             .padding(.vertical, Space.s1)
             .background(ColorToken.statusWarning.color.opacity(0.14), in: Capsule())
-            .overlay(Capsule().strokeBorder(ColorToken.statusWarning.color.opacity(0.4), lineWidth: Border.hairline))
+            .hairlineBorder(ColorToken.statusWarning.color.opacity(0.4), in: Capsule())
             .accessibilityLabel("Operation in progress: \(title)")
     }
 }

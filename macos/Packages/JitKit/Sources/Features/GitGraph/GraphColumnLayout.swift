@@ -44,8 +44,9 @@ struct GraphColumnLayout: Equatable {
         var canHide: Bool { self != .subject }
     }
 
-    /// Bumped when the defaults change: 2 (0.0.3) hides the date column, replaced by the rows' time tags.
-    static let version = 2
+    /// Bumped when the defaults change: 2 (0.0.3) hides the date column, replaced by the rows' time tags. 3: every
+    /// width is one the user dragged (`cameFromZoom`).
+    static let version = 3
 
     var order: [Column] = Column.allCases
     /// The date column is off by default: rows carry a time tag where the age changes.
@@ -56,16 +57,17 @@ struct GraphColumnLayout: Equatable {
     init() {}
 
     /// Reads the saved value. Before 0.0.2 it was a plain `{column: width}` object; before 0.0.3 it had no
-    /// version and showed the date column.
+    /// version and showed the date column. Version 2 also held widths nobody chose.
     init(json: JSONValue?) {
         guard case .object(let values) = json else { return }
         var saved = 1
         if case .number(let number) = values["version"] { saved = Int(number) }
-        hidden = saved < Self.version ? [.date] : []
+        hidden = saved < 2 ? [.date] : []
         var widthValues = values
         if case .object(let nested) = values["widths"] { widthValues = nested }
         for (key, value) in widthValues {
             if let column = Column(rawValue: key), case .number(let width) = value, width.isFinite, width > 0 {
+                if saved == 2, Self.cameFromZoom(CGFloat(width), of: column) { continue }
                 widths[column] = max(column.minWidth, CGFloat(width))
             }
         }
@@ -86,6 +88,13 @@ struct GraphColumnLayout: Equatable {
                 if let column = Column(rawValue: name), column.canHide { hidden.insert(column) }
             }
         }
+    }
+
+    /// Up to 0.1.9 a zoom change saved the table's own rounding as widths the user chose; saved widths never narrow, so
+    /// the history no longer fitted at larger zooms. Such a width is a fraction of a point, or a few points off the
+    /// default after several zoom changes; a mouse at 100 % moves in whole or half points.
+    private static func cameFromZoom(_ width: CGFloat, of column: Column) -> Bool {
+        (width * 2).rounded() != width * 2 || (column != .graph && abs(width - column.defaultWidth) < 8)
     }
 
     var json: JSONValue {

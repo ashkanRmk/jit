@@ -16,7 +16,7 @@ struct WorkbenchActions {
 /// The three-region workbench (design §3.3): branch navigator on the system glass sidebar, the commit
 /// graph (opaque content), and the commit inspector. Widths are global (`LayoutState`); collapse flags belong to the tab.
 @MainActor
-final class WorkbenchController: NSSplitViewController {
+final class WorkbenchController: NSSplitViewController, SidebarColumnHost {
     let tab: TabModel
     let session: RepositorySession
     let model: AppModel
@@ -33,6 +33,8 @@ final class WorkbenchController: NSSplitViewController {
     lazy var operations = OperationsController(session: session, model: model)
     lazy var reflogModel = ReflogModel(session: session)
     private var needsWidthRestore = true
+    /// The workbench's width the panels were last fitted to.
+    private var fittedWidth: CGFloat = 0
     private var isApplyingWidths = false
     /// An open/close animation of a panel is running: its frames are not user choices.
     private var isAnimatingPanel = false
@@ -52,6 +54,7 @@ final class WorkbenchController: NSSplitViewController {
 
     var isSidebarCollapsed: Bool { sidebarItem?.isCollapsed ?? true }
     var sidebarWidth: CGFloat { sidebarItem?.viewController.view.frame.width ?? 0 }
+    var openSidebarWidth: CGFloat { isSidebarCollapsed ? 0 : sidebarWidth }
     /// Sidebar collapsed/expanded or resized (the toolbar's tab strip re-measures).
     var onSidebarGeometryChange: (() -> Void)?
     var isInspectorCollapsed: Bool { inspectorItem?.isCollapsed ?? true }
@@ -80,7 +83,7 @@ final class WorkbenchController: NSSplitViewController {
                 diffController: diffController, blameModel: blameModel, blameController: blameController,
                 operations: operations, reflogModel: reflogModel, inspectorModel: inspectorModel,
                 showInspector: { [weak self] in self?.setInspectorCollapsed(false) }))
-        main.minimumThickness = PanelMetrics.contentColumnMax - 160
+        main.minimumThickness = PanelMetrics.mainMin
 
         let inspector = NSSplitViewItem(
             inspectorWithViewController: makeInspectorController())
@@ -293,22 +296,15 @@ final class WorkbenchController: NSSplitViewController {
     /// Called when the tab is shown again (its view stays in the hierarchy while hidden); widths are shared
     /// with other tabs and may have changed.
     func willBecomeVisible() {
-        guard !needsWidthRestore else { return }
-        let sidebarStale =
-            sidebarItem.map {
-                !$0.isCollapsed && abs($0.viewController.view.frame.width - model.layout.sidebarWidth) > 0.5
-            }
-            ?? false
-        let inspectorStale =
-            inspectorItem.map {
-                !$0.isCollapsed && abs($0.viewController.view.frame.width - model.layout.inspectorWidth) > 0.5
-            } ?? false
-        if sidebarStale || inspectorStale { applyWidths() }
+        if !needsWidthRestore { applyWidths() }
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        if needsWidthRestore, view.bounds.width > 0, view.window != nil {
+        guard view.window != nil, view.bounds.width > 0 else { return }
+        // The split view squeezes the panels when the window or a larger zoom leaves too little room, and does
+        // not give the width back afterwards.
+        if needsWidthRestore || abs(view.bounds.width - fittedWidth) > 0.5 {
             needsWidthRestore = false
             applyWidths()
         }
@@ -329,16 +325,22 @@ final class WorkbenchController: NSSplitViewController {
     private func applyWidths() {
         isApplyingWidths = true
         defer { isApplyingWidths = false }
+        fittedWidth = view.bounds.width
         let divider = splitView.dividerThickness
+        let open = splitViewItems.filter { !$0.isCollapsed }.count
+        let widths = LayoutState.fitted(
+            sidebar: isSidebarCollapsed ? nil : model.layout.sidebarWidth,
+            inspector: isInspectorCollapsed ? nil : model.layout.inspectorWidth,
+            available: splitView.bounds.width - divider * CGFloat(max(0, open - 1)))
         if let sidebarItem, !sidebarItem.isCollapsed,
-            abs(sidebarItem.viewController.view.frame.width - model.layout.sidebarWidth) > 0.5
+            abs(sidebarItem.viewController.view.frame.width - widths.sidebar) > 0.5
         {
-            splitView.setPosition(model.layout.sidebarWidth, ofDividerAt: 0)
+            splitView.setPosition(widths.sidebar, ofDividerAt: 0)
         }
         if let inspectorItem, !inspectorItem.isCollapsed,
-            abs(inspectorItem.viewController.view.frame.width - model.layout.inspectorWidth) > 0.5
+            abs(inspectorItem.viewController.view.frame.width - widths.inspector) > 0.5
         {
-            splitView.setPosition(splitView.bounds.width - model.layout.inspectorWidth - divider, ofDividerAt: 1)
+            splitView.setPosition(splitView.bounds.width - widths.inspector - divider, ofDividerAt: 1)
         }
     }
 

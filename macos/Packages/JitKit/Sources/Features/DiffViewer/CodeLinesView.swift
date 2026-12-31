@@ -139,7 +139,7 @@ public final class CodeLinesView: NSView {
     public private(set) var horizontalOverflow: CGFloat = 0
     /// The clip view's x when the rows were last drawn: a sideways scroll redraws the whole pane.
     private var drawnOriginX: CGFloat = 0
-    nonisolated(unsafe) private var clipObserver: (any NSObjectProtocol)?
+    nonisolated(unsafe) private var scrollObservers: [any NSObjectProtocol] = []
 
     /// Laid-out text of one cell plus its word-level changes (display UTF-16 ranges), drawn as rectangles.
     private struct RenderedCell {
@@ -188,25 +188,43 @@ public final class CodeLinesView: NSView {
         textSizeObserver.map(NotificationCenter.default.removeObserver)
         trimObserver.map(NotificationCenter.default.removeObserver)
         displayOptionsObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
-        clipObserver.map(NotificationCenter.default.removeObserver)
+        scrollObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
-    /// Side by side draws relative to the visible rect, so a sideways scroll must repaint, not just copy.
+    /// Follows its scroll view: the lines are laid out for its room, and side by side draws relative to the visible
+    /// rect, so a sideways scroll must repaint, not just copy.
     public override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        clipObserver.map(NotificationCenter.default.removeObserver)
-        clipObserver = nil
-        guard let clip = superview as? NSClipView else { return }
+        scrollObservers.forEach(NotificationCenter.default.removeObserver)
+        scrollObservers = []
+        guard let clip = superview as? NSClipView, let scroll = enclosingScrollView else { return }
+        // `reloadData` decides which scroll bars there are.
+        scroll.autohidesScrollers = false
         clip.postsBoundsChangedNotifications = true
-        clipObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, self.horizontalOverflow > 0, abs(self.visibleRect.minX - self.drawnOriginX) > 0.25
-                else { return }
-                self.needsDisplay = true
-            }
-        }
+        scroll.postsFrameChangedNotifications = true
+        scrollObservers = [
+            NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.horizontalOverflow > 0,
+                        abs(self.visibleRect.minX - self.drawnOriginX) > 0.25
+                    else { return }
+                    self.needsDisplay = true
+                }
+            },
+            NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: scroll, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.roomChanged() }
+            },
+            // A mouse was attached or removed. A turn later: the scroll view learns of it the same way.
+            NotificationCenter.default.addObserver(
+                forName: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                DispatchQueue.main.async { self?.roomChanged() }
+            },
+        ]
     }
 
     public override var isFlipped: Bool { true }
@@ -234,8 +252,33 @@ public final class CodeLinesView: NSView {
     /// of such a line is summarized as "+N characters not shown". Copy and line actions use the document.
     public static let maxRenderedCharacters = CacheLimits.renderedLineCharacters
 
+    /// What the scroll view has for the lines: its size without the part under the pane's own header, and what a
+    /// scroll bar takes from it (nothing if the bars float).
+    private struct Room: Equatable {
+        var size: NSSize
+        var scrollBar: CGFloat
+    }
+
+    private var room: Room? {
+        guard let scroll = enclosingScrollView else { return nil }
+        let insets = scroll.contentInsets
+        return Room(
+            size: NSSize(
+                width: scroll.frame.width - insets.left - insets.right,
+                height: scroll.frame.height - insets.top - insets.bottom),
+            scrollBar: scroll.scrollerStyle == .legacy
+                ? SlimScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0)
+    }
+    private var laidOutRoom: Room?
+    /// The width left beside the vertical scroll bar.
+    private var paneInScrollView: CGFloat?
+
+    private func roomChanged() {
+        if room != laidOutRoom { reloadData() }
+    }
+
     /// The pane's width (without a scroll view, e.g. in tests: the frame minus the sideways overflow).
-    private var visibleWidth: CGFloat { enclosingScrollView?.contentSize.width ?? bounds.width - horizontalOverflow }
+    private var visibleWidth: CGFloat { paneInScrollView ?? bounds.width - horizontalOverflow }
 
     /// Width a column needs to show its longest line unwrapped.
     private var contentColumnWidth: CGFloat {
@@ -253,20 +296,63 @@ public final class CodeLinesView: NSView {
 
     public func reloadData() {
         clearCache()
+        laidOutRoom = room
+        if let room, let scroll = enclosingScrollView {
+            setFrameSize(fitted(to: room, in: scroll))
+        } else {
+            paneInScrollView = nil
+            setFrameSize(laidOut())
+        }
+        accessibilityRows = [:]
+        needsDisplay = true
+    }
+
+    /// Lays the lines out for `visibleWidth` and returns the size they take.
+    private func laidOut() -> NSSize {
         let rows = CGFloat(dataSource?.rowCount ?? 0)
         let columns = CGFloat(dataSource?.columnCount ?? 1)
         let pane = visibleWidth
-        // Side by side scrolls sideways too (0.0.4: long lines were cut off): the document is wider by how much
-        // the longest line overflows its half; the halves scroll together.
+        // Side by side scrolls sideways too (0.0.4: long lines were cut off): the document is wider by how much the
+        // longest line overflows its half; the halves scroll together.
         let overflow = columns > 1 && !wrapsLines ? max(0, contentColumnWidth - pane / columns) : 0
         horizontalOverflow = overflow
-        let width = columns == 1 ? columnWidth : pane + overflow
         rebuildRowOffsets()
-        let content = rowOffsets?.last ?? rows * rowHeight
-        let height = max(content, enclosingScrollView?.contentSize.height ?? 0)
-        setFrameSize(NSSize(width: width, height: height))
-        accessibilityRows = [:]
-        needsDisplay = true
+        return NSSize(
+            width: columns == 1 ? columnWidth : pane + overflow, height: rowOffsets?.last ?? rows * rowHeight)
+    }
+
+    /// Lays the lines out for `room`, gives the scroll view the bars they need and returns the document's size,
+    /// which is never smaller than the room.
+    ///
+    /// A bar in one direction takes room from the other. A scroll view that hides its bars by itself decides this
+    /// with the bars of the previous lines on screen, and by fractions of a pixel: short diffs had both bars.
+    private func fitted(to room: Room, in scroll: NSScrollView) -> NSSize {
+        var height = room.size.height
+        var hasVerticalBar = CGFloat(dataSource?.rowCount ?? 0) * rowHeight > height
+        func layOut() -> NSSize {
+            paneInScrollView = room.size.width - (hasVerticalBar ? room.scrollBar : 0)
+            return laidOut()
+        }
+        var size = layOut()
+        var hasHorizontalBar = size.width > visibleWidth
+        if hasHorizontalBar { height -= room.scrollBar }
+        if !hasVerticalBar, size.height > height {
+            hasVerticalBar = true
+            size = layOut()
+            hasHorizontalBar = size.width > visibleWidth
+        }
+        if scroll.hasVerticalScroller != hasVerticalBar { scroll.hasVerticalScroller = hasVerticalBar }
+        if scroll.hasHorizontalScroller != hasHorizontalBar { scroll.hasHorizontalScroller = hasHorizontalBar }
+        // The bars start on a whole pixel, which moves the edge beside them by a fraction.
+        let insets = scroll.contentInsets
+        let shown = NSSize(
+            width: scroll.contentSize.width - insets.left - insets.right,
+            height: scroll.contentSize.height - insets.top - insets.bottom)
+        if let pane = paneInScrollView, pane != shown.width, abs(pane - shown.width) < 1 {
+            paneInScrollView = shown.width
+            size = laidOut()
+        }
+        return NSSize(width: size.width, height: max(size.height, shown.height))
     }
 
     // MARK: Wrapping
@@ -436,8 +522,8 @@ public final class CodeLinesView: NSView {
             }
             if columns > 1 {
                 ColorToken.borderSubtle.nsColor.setFill()
-                NSRect(x: originX + columnWidth - Border.hairline, y: y, width: Border.hairline, height: rowHeight)
-                    .fill()
+                let line = pixelAligned(Border.hairline)
+                NSRect(x: originX + columnWidth - line, y: y, width: line, height: rowHeight).fill()
             }
         }
     }

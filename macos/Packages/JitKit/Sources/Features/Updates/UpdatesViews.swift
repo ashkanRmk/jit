@@ -251,7 +251,7 @@ struct ReleaseNotesView: View {
             .foregroundStyle(.token(tint))
             .padding(.horizontal, Space.s3)
             .padding(.vertical, Space.s1)
-            .overlay(Capsule().strokeBorder(.token(tint), lineWidth: Border.hairline))
+            .hairlineBorder(tint.color, in: Capsule())
     }
 
     /// Bold, code and links inside a line; anything Markdown can't read is shown as written.

@@ -21,8 +21,17 @@ import GitCore
         self.document = document
         self.layout = layout
         var longest = 0
-        for line in 0..<document.storage.lineCount { longest = max(longest, document.bytes(ofLine: line).count) }
-        maxColumnCharacters = longest + 30
+        var hasNote = false
+        for line in 0..<document.storage.lineCount {
+            longest = max(longest, document.bytes(ofLine: line).count)
+            if document.noNewline(line: line) { hasNote = true }
+        }
+        // Room for the note behind a last line without a newline, and for tabs, which are wider than one byte.
+        // Reserved only where there are some: it brought up a scroll bar although every line was in view.
+        let hasTabs = document.storage.bytes.withUnsafeBytes { bytes in
+            bytes.baseAddress.map { memchr($0, 0x09, bytes.count) != nil } ?? false
+        }
+        maxColumnCharacters = longest + (hasNote || hasTabs ? 30 : 0)
         var highest = 0
         for hunk in document.hunks {
             highest = max(highest, Int(hunk.oldStart + hunk.oldCount), Int(hunk.newStart + hunk.newCount))

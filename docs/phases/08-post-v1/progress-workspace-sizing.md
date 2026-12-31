@@ -199,6 +199,39 @@ neighbouring lines of the inspector's file list was measured at eight scroll pos
 Local snapshots: 51 fail on this machine with and without this change. 36 of the 48 that report a number differ
 from their references by exactly as much as before, the others by at most 0.04 percentage points more.
 
+## The same window at every zoom (2026-12-31)
+
+Spec: [P8.ux.6](specs/P8.ux.6-chrome-at-every-zoom.md). Reported: empty bands above the action bar, the sidebar and the
+inspector while zoomed, a toolbar that changed with the zoom, narrow tabs, thick scroll bars. Causes, all found by
+comparing a window with itself at another zoom or from the other side:
+
+- **Empty bands.** AppKit tells a magnified view the toolbar's height in points it does not magnify, so the panes
+  started too low by the zoom factor. The zoom view now starts below the toolbar.
+- **Toolbar.** Its separator was switched on and off by the zoom, and a New Tab had no split view, so the logotype
+  vanished and the tabs moved 140 pt. The tabs were measured before the toolbar had followed the sidebar and stayed up
+  to 200 pt too narrow.
+- **Panels** were squeezed at a high zoom and never got their width back; graph columns saved the table's own rounding
+  as widths the user had chosen.
+- **Scroll bars** appeared for a moment, or for good, over a fraction of a pixel. A short diff had both, because the
+  height of its header was not counted.
+- **Pixels.** Exact ties between two pixels were decided by floating-point noise; half-point lines came and went; and
+  corrections added up. A level therefore looked different depending on where one came from.
+- **Vibrancy.** Labels in the glass panels are blended by the window server, which under the zoom sometimes does not:
+  one label was twice as bright at 90 %, the search field black.
+- **System controls.** Another control size has another outline; a segmented picker's labels stop at 13 pt and the
+  symbol of a borderless menu never changes.
+- **Text fields.** SwiftUI remembers a font's line height under the address of a temporary font. When the address is
+  used again, the field gets the old height: 17 pt instead of 23 at 150 %, in about one zoom step of seventy.
+
+Tests: `WorkspaceChromeTests` (17), `SidebarFilterTests` and `SlimScrollerTests` are new, and `SharpnessTests` also
+fails on blended layers. All pass on a 1× and a 2× display. GitCore: 515 of 520 pass with two
+processes at once; the other five hit time limits there and pass alone. Services 251 and DesignSystem 15 pass.
+Snapshots: 48 differ on this machine, 51 without the change, none newly.
+
+Longest pause between two frames, Release builds before and after in turn, same repository: a zoom step 67 to 128 ms
+before and 83 to 132 ms after, a tab switch 54 to 101 ms and 72 to 90 ms, opening or closing a side panel 29 to
+45 ms and 28 to 41 ms. No difference beyond the spread of the runs.
+
 ## 0.0.9 release verification
 
 Full Xcode 27.2 and XcodeGen became available for release verification, superseding the initial CLT-only

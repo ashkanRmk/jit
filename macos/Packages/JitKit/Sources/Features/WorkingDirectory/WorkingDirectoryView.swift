@@ -83,33 +83,20 @@ struct WorkingDirectoryView: View {
                     .pickerStyle(.inline)
                 } label: {
                     Image(systemName: "arrow.up.arrow.down").zoomedLabel()
+                        .foregroundStyle(.token(.textSecondary))
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
-                .buttonStyle(.borderless)
+                // Not borderless: the system draws that symbol itself, blended with the glass.
+                .buttonStyle(.plain)
                 .fixedSize()
                 .help("Sort by \(model.sort.title)")
                 .accessibilityLabel("Sort by \(model.sort.title)")
                 .zoomedControl()
-                Picker("View", selection: $model.showsTree) {
-                    Label("Path", systemImage: "list.bullet").labelStyle(.titleAndIcon).tag(false)
-                    Label("Tree", systemImage: "list.bullet.indent").labelStyle(.titleAndIcon).tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("Paths in one list, or a folder tree")
-                .zoomedControl()
-                TextField("Filter", text: $model.filter, prompt: Text("Filter files"))
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
-                    .focused($filterFocused)
+                SegmentSwitch("View", selection: $model.showsTree, segments: [("Path", false), ("Tree", true)])
+                    .help("Paths in one list, or a folder tree")
+                FilterField("Filter files", prompt: "Filter files", text: $model.filter, isFocused: $filterFocused)
                     .help("Filter files (⌥⌘F)")
-                    .onExitCommand {
-                        model.filter = ""
-                        filterFocused = false
-                    }
-                    .zoomedControl()
             }
             if let banner = model.banner {
                 ErrorBanner(text: banner, canRetry: model.canRetry, retry: model.retry, dismiss: model.dismissBanner)
@@ -212,7 +199,7 @@ struct WorkingDirectoryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(isTargetedFill(targeted), in: shape)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+        .hairlineBorder(in: shape)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(section.title) files")
     }
@@ -618,20 +605,15 @@ private struct ErrorBanner: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.s3)
             if canRetry { Button("Retry", action: retry).zoomedButton(.bordered) }
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .accessibilityLabel("Dismiss")
+            CloseButton("Dismiss", size: .small, action: dismiss)
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
         .padding(Space.s4)
         .background(ColorToken.surfaceRaised.color, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                .stroke(ColorToken.statusDanger.color.opacity(0.5), lineWidth: Border.hairline)
+        .hairlineBorder(
+            ColorToken.statusDanger.color.opacity(0.5),
+            in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
         )
         .accessibilityElement(children: .contain)
     }

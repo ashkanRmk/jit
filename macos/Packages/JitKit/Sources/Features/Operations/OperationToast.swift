@@ -43,14 +43,10 @@ struct OperationToasts: View {
                         HStack(alignment: .top, spacing: Space.s4) {
                             Text(toast.title).typeStyle(.headline)
                             Spacer(minLength: 0)
-                            Button {
-                                model.toast = nil
-                            } label: {
-                                Image(systemName: "xmark")
-                            }
-                            .zoomedButton(.plain)
-                            .help("Dismiss notification")
-                            .accessibilityLabel("Dismiss notification")
+                            // The button's box is larger than its glyph: it reaches into the padding, so the
+                            // glyph keeps its place in the corner.
+                            CloseButton("Dismiss notification") { model.toast = nil }
+                                .padding(-Space.s3)
                         }
                         Text(toast.message).typeStyle(.callout)
                             .foregroundStyle(.token(.textSecondary))
@@ -71,10 +67,7 @@ struct OperationToasts: View {
                 .frame(width: Self.width)
                 .background(ColorToken.surfaceRaised.color)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.md))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radius.md).stroke(
-                        ColorToken.borderSubtle.color, lineWidth: Border.hairline)
-                )
+                .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.md))
                 .id(toast.id)
                 .transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
                 .task(id: toast.id) {

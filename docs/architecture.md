@@ -8,7 +8,7 @@ concurrency, memory), ADR-0006 (macOS 26+, Liquid Glass), ADR-0007 (state and pe
 ## Layers
 
 ```
-Chrome (Liquid Glass): toolbar + glass tab strip, system sidebar, popovers, sheets  ┐ AppKit shell + SwiftUI
+Chrome (Liquid Glass): toolbar + tab strip, system sidebar, popovers, sheets  ┐ AppKit shell + SwiftUI
 Content (opaque): new-tab page, workbench header/status, inspector; later graph, diff ┘ Features (@MainActor)
           │  @Observable models, async calls, value types
 Services: AppModel's stores (session, recents, preferences, profiles), RepositorySession,
@@ -26,7 +26,7 @@ git CLI (installed; bundled from Phase 7)
 | `GitCore` | `GitVersion`, `GitLocator`, `ProcessEnvironment`, `ProcessRunner`, `GitEngine` (actor), `GitCommand`, `RepositoryDiscovery`/`RepositoryInfo`, `RepositoryHandle` (actor), `StatusParser`/`StatusSnapshot`/`StatusEntries`/`StatusSummary`/`BranchHeader`, `OperationStateDetector`, `InvalidationKind`, `GitIdentity`, `GitCoreError` + redaction; `ProcessStream` (on-demand stdout with backpressure); **Phase 2:** `ObjectID`/`ObjectFormat`/`StableHash`, `RefSnapshot`/`GitRef`/`RefParser`, `HistoryLoader` (actor) + `HistoryQuery`, `LogParser`, `CommitStore` (`CommitChunk`, `HistorySnapshot`, `CommitRow`, `EdgeSegment`), `LaneLayouter`, `HistorySearch`, `CommitDetails`/`ChangedFile`/compare, `HistoryInvalidation` |
 | `GitTestKit` | `GitSandbox` (temp dir, isolated `HOME`/config, fixed identity/dates), `TestRepo`, `Topology` (fast-import DSL), `SyntheticHistory` (1k–100k fixtures), `RandomTopology` (seeded DAGs) |
 | `Services` | `StoreLocation`, `JSONFile`, `DebouncedWriter`, `SessionStore`/`SessionState`/`JSONValue`, `RecentsStore`, `PreferencesStore`, `ProfileStore`/`GitProfile`/`ProfileSnapshot`/`ProfileValidation`, `RepositorySession` + `StatusDot`, `HistoryController` (per-tab history, pages, refs refresh), `RepositoryWatcher` + `FSEventClassifier`, `MemoryPressureMonitor` |
-| `DesignSystem` | `GraphMetrics`/`GraphColorTable`/`GraphTypography`/`AvatarStyle` (Phase 2), color tokens, type, metrics (+ tab/profile/overlay metrics), motion, glass helpers (+ `GlassTabStrip`, `glassTab`), profile swatches, content styles |
+| `DesignSystem` | `GraphMetrics`/`GraphColorTable`/`GraphTypography`/`AvatarStyle` (Phase 2), color tokens, type, metrics (+ tab/profile/overlay metrics), motion, glass helpers, tab surface, narrow scroll bars (`SlimScrollBars`), profile swatches, content styles |
 | `Features` | `AppModel`, `TabModel`, `TabOrdering`, `LayoutState`; AppKit shell (`MainWindowController`, `WorkbenchController`, content container + drop target), tab strip, new-tab page, workbench views, **GitGraph** (`GraphViewController`, cells, `GraphRowCache`, `GraphBar`, `GraphBenchmark`), **BranchNavigator** (`NavigatorTreeBuilder`, outline), **CommitInspector** (`InspectorModel`, details/compare/WIP views), profile capsule/switcher/editor, `SettingsWindowController`, `MainMenu`, `RepositoryActions`; `DesignSystemGallery` (`#if DEBUG`) |
 | `JitBench` | `spawn-latency`, `discovery`, `status-parse` → JSON; `make-history` (fixtures), `history-source` (loader timings) |
 | App `Jit` | `AppDelegate` (`@main`, AppKit lifecycle, appearance, menus, settings, launch hooks), `LaunchProbe`, `Benchmarks` (env-gated tab-switch and open/close stress), `DebugLaunchActions` (debug only) |
@@ -91,9 +91,8 @@ main actor, debounced by one cancellable one-shot task, flushed at quit. Prefere
 ## Glass vs content
 
 System components provide glass for the toolbar items, split-view sidebar, popovers, sheets and
-`.glassProminent` buttons. The one custom glass surface is the tab strip: a SwiftUI `GlassEffectContainer`
-(`DesignSystem.GlassTabStrip`) hosted in an **unbordered** toolbar item, so the toolbar adds no second
-platter around it. Content (new-tab page, workbench main and inspector, drop overlay) is opaque
+`.glassProminent` buttons. The tab strip is flat (`tabSurface`) on the toolbar's glass, hosted in an **unbordered**
+toolbar item, so the toolbar adds no platter around it. Content (new-tab page, workbench main and inspector, drop overlay) is opaque
 `surface.*` and runs under the toolbar with the soft scroll-edge effect. Rules: `docs/design-system.md`.
 
 ## Concurrency rules

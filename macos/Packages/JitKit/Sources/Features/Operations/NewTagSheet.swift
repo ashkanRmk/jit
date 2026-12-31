@@ -43,9 +43,7 @@ struct NewTagSheet: View {
                         .padding(Space.s2)
                         .frame(height: Space.s8 * 4)
                         .background(ColorToken.surfaceSunken.color, in: RoundedRectangle(cornerRadius: Radius.sm))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(
-                                ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+                        .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.sm))
                 }
                 if let validation { Text(validation).foregroundStyle(.token(.statusDanger)).typeStyle(.caption) }
                 Toggle("Push tag after creation", isOn: $push).disabled(remotes.isEmpty)

@@ -61,6 +61,12 @@ room. `GraphSharpnessTests` checks the drawn pixels of the graph. `JIT_TEST_BACK
 scale, when one is connected; check both. `JIT_UI_EVIDENCE_DIR=<dir>` writes each screen as PNG with blurred
 elements outlined. Glass is missing or black in those PNGs; check it in a real window.
 
+`WorkspaceChromeTests` compares whole windows: the panes start right below the toolbar, the toolbar is the same at every
+zoom and in a New Tab, a level looks the same whether one zoomed in or out to it, system controls follow the zoom, and
+a diff has scroll bars only where it needs them. `SidebarFilterTests` and `SlimScrollerTests` cover those two controls.
+These windows ignore the mouse, because the real pointer may be over them. SwiftUI still asks its window where the
+pointer is each time it has drawn, so a test that sends hover events has to answer that too (`TestPointer`).
+
 ## Benchmarks (ADR-0041)
 
 - Repositories: `scripts/benchmarks/gen-repos.sh` (deterministic; `$JIT_BENCH_DIR`, default

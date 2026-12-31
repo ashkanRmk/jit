@@ -66,9 +66,7 @@ struct ReflogView: View {
             Image(systemName: "clock.arrow.circlepath").zoomedLabel().foregroundStyle(.token(.textSecondary))
             Text("Reflog").typeStyle(.headline)
             Spacer(minLength: Space.s2)
-            Button("Close", systemImage: "xmark") { model.close() }
-                .labelStyle(.iconOnly).zoomedButton(.plain)
-                .help("Close Reflog (Esc)")
+            CloseButton("Close Reflog", help: "Close Reflog (Esc)") { model.close() }
                 .accessibilityIdentifier("reflog.close")
         }
         .padding(Space.s5)
@@ -100,9 +98,9 @@ struct ReflogView: View {
                     .disabled(model.isLoading || model.isScanning)
             }
             HStack(spacing: Space.s3) {
-                Picker("View", selection: $model.mode) {
-                    ForEach(ReflogModel.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Reflog view").zoomedControl()
+                SegmentSwitch(
+                    "Reflog view", selection: $model.mode, segments: ReflogModel.Mode.allCases.map { ($0.rawValue, $0) }
+                )
                 Spacer(minLength: 0)
                 Button("Find Lost Commits…", systemImage: "magnifyingglass") { model.findLostCommits() }
                     .zoomedButton(.bordered)

@@ -131,6 +131,7 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
             naturalHeight: true, measuring: true)
         var size = hosting.intrinsicContentSize
         hosting.rootView = saved
+        size = NSSize(width: size.width / factor, height: size.height / factor)
         if frame.width > 0 { size.width = frame.width }
         naturalSize = size
         return NSSize(width: providesIntrinsicWidth ? size.width : NSView.noIntrinsicMetric, height: size.height)
@@ -181,7 +182,11 @@ final class WorkspaceHostingView<Content: View>: NSView, WorkspaceZoomAware {
             content: rootView, logicalSize: frame.size, factor: factor,
             naturalHeight: sizingOptions.contains(.intrinsicContentSize),
             measured: { [weak self] size in
-                guard let self, self.sizingOptions.contains(.intrinsicContentSize), self.naturalSize != size else {
+                guard let self, self.sizingOptions.contains(.intrinsicContentSize) else { return }
+                // The same size apart from rounding noise must not start another layout.
+                if let known = self.naturalSize, abs(known.width - size.width) < 0.01,
+                    abs(known.height - size.height) < 0.01
+                {
                     return
                 }
                 self.naturalSize = size
@@ -200,27 +205,53 @@ private struct ScaledWorkspaceContent<Content: View>: View {
     var measured: (NSSize) -> Void = { _ in }
 
     var body: some View {
-        WholePixelHeight(scale: displayScale * factor) {
-            content
-                .frame(
-                    width: logicalSize?.width, height: naturalHeight ? nil : logicalSize?.height, alignment: .topLeading
-                )
+        ZoomedSize(factor: factor) {
+            WholePixelHeight(scale: displayScale * factor) {
+                content
+                    .frame(
+                        width: logicalSize?.width, height: naturalHeight ? nil : logicalSize?.height,
+                        alignment: .topLeading)
+            }
+            .environment(\.workspaceZoomFactor, factor)
+            // SwiftUI lays this out in logical points and the scale below zooms it. Rounding the layout to
+            // the pixels it will occupy after that scale keeps text, shapes and AppKit controls on the device
+            // pixel grid; rounded to logical points they land between pixels and are resampled (blurred).
+            .environment(\.displayScale, displayScale * factor)
+            .scaleEffect(factor, anchor: .topLeading)
         }
         .onGeometryChange(for: NSSize.self) {
-            $0.size
+            NSSize(width: $0.size.width / factor, height: $0.size.height / factor)
         } action: {
             measured($0)
         }
-        .environment(\.workspaceZoomFactor, factor)
-        // SwiftUI lays this out in logical points and the scale below zooms it. Rounding the layout to
-        // the pixels it will occupy after that scale keeps text, shapes and AppKit controls on the device
-        // pixel grid; rounded to logical points they land between pixels and are resampled (blurred).
-        .environment(\.displayScale, displayScale * factor)
-        .scaleEffect(factor, anchor: .topLeading)
         .frame(
             width: logicalSize.map { $0.width * factor },
             height: measuring ? nil : logicalSize.map { $0.height * factor },
             alignment: .topLeading)
+    }
+}
+
+/// Takes the room its zoomed content has on screen.
+///
+/// `scaleEffect` leaves the layout size as it was, and SwiftUI rounds sizes outside of it to whole logical points:
+/// 24.44 points, which are 22 pixels at 90 %, became 24 or 25, depending on the level one came from. On screen the
+/// height is a whole number of pixels, and there is nothing to round.
+private struct ZoomedSize: Layout {
+    let factor: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let size = subviews.first?.sizeThatFits(logical(proposal)) else { return .zero }
+        // 22.000000000000004 would be rounded up to 23.
+        func zoomed(_ length: CGFloat) -> CGFloat { (length * factor * 1024).rounded() / 1024 }
+        return CGSize(width: zoomed(size.width), height: zoomed(size.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: logical(proposal))
+    }
+
+    private func logical(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width.map { $0 / factor }, height: proposal.height.map { $0 / factor })
     }
 }
 
@@ -240,76 +271,6 @@ private struct WholePixelHeight: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
-/// Holds an AppKit search field in the zoomed workspace, drawn by the system at its real size.
-///
-/// The field places its icon and text on whole points of its own, which the workspace zoom turns into fractions of
-/// a device pixel (`zoomedControl()` in SwiftUI is for the same thing). Here the field's coordinates are display
-/// points again; a zoomed font and the nearest control size let it follow the zoom.
-@MainActor
-final class WorkspaceSearchFieldHost: NSView, WorkspaceZoomAware {
-    private let field: NSSearchField
-    private var factor: CGFloat = 1
-
-    init(_ field: NSSearchField) {
-        self.field = field
-        super.init(frame: .zero)
-        field.translatesAutoresizingMaskIntoConstraints = true
-        addSubview(field)
-        applyZoom()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    override var isFlipped: Bool { true }
-    var ownsZoomOfSubviews: Bool { true }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: field.intrinsicContentSize.height / factor)
-    }
-
-    func canvasZoomDidChange() { applyZoom() }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        applyZoom()
-    }
-
-    private func applyZoom() {
-        let zoom = canvasFactor
-        if zoom != factor || field.font == nil {
-            factor = zoom
-            field.controlSize = NSControl.ControlSize(ZoomedControlSize.nearest(.regular, zoom: zoom))
-            field.font = .systemFont(ofSize: NSFont.systemFontSize * zoom)
-            invalidateIntrinsicContentSize()
-        }
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let size = NSSize(width: (frame.width * factor).rounded(.down), height: (frame.height * factor).rounded())
-        let bounds = NSSize(width: frame.width * factor, height: frame.height * factor)
-        if abs(self.bounds.width - bounds.width) + abs(self.bounds.height - bounds.height) > 0.001 {
-            setBoundsSize(bounds)
-        }
-        let target = NSRect(origin: .zero, size: size)
-        if field.frame != target { field.frame = target }
-    }
-}
-
-extension NSControl.ControlSize {
-    fileprivate init(_ size: ControlSize) {
-        switch size {
-        case .mini: self = .mini
-        case .small: self = .small
-        case .large: self = .large
-        case .extraLarge: self = .extraLarge
-        default: self = .regular
-        }
     }
 }
 
