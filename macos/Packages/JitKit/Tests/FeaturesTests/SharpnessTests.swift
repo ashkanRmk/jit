@@ -154,6 +154,38 @@ import Testing
         }
     }
 
+    /// A list that something puts back between two pixels is aligned again, but not for ever.
+    @Test func aListThatIsPutBackIsSharp() async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await Self.repository(sandbox)
+        let stage = try Stage(sandbox)
+        defer { stage.controller.close() }
+        let workbench = try await stage.open(repo)
+        await Self.settled { !workbench.inspectorModel.files.isEmpty }
+        stage.model.preferences.zoomLevel = .percent90
+        await ClosedTabDeallocatesTests.spin(400)
+        let clip = try #require(workbench.graph?.tableView.enclosingScrollView?.contentView)
+        SharpnessAudit.scrollABit(in: stage.window)
+        let between = clip.bounds.origin
+        await ClosedTabDeallocatesTests.spin(400)
+        #expect(clip.bounds.origin != between)
+        clip.scroll(to: between)
+        await ClosedTabDeallocatesTests.spin(400)
+        let soft = SharpnessAudit.softLayers(in: stage.window).soft
+        #expect(soft.isEmpty, "\(soft.prefix(3).map(\.description))")
+
+        let count = stage.viewport.aligner.alignments
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { if clip.bounds.origin != between { clip.scroll(to: between) } }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        clip.scroll(to: between)
+        await ClosedTabDeallocatesTests.spin(1500)
+        #expect(stage.viewport.aligner.alignments <= count + 3, "still taking turns")
+    }
+
     /// SwiftUI on macOS 26 can leave a row where the previous zoom level put it.
     @Test func rowsLeftBetweenPixelsAreAlignedAfterAZoomChange() async throws {
         let sandbox = try GitSandbox()

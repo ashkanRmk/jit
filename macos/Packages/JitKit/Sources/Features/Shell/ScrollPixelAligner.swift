@@ -12,6 +12,8 @@ import DesignSystem
 @MainActor
 final class ScrollPixelAligner: NSObject {
     static let delay: Duration = .milliseconds(100)
+    /// How many times in a row a position is corrected that something puts back.
+    static let patience = 3
 
     private weak var workspace: NSView?
     private let moved = NSHashTable<NSClipView>.weakObjects()
@@ -26,12 +28,15 @@ final class ScrollPixelAligner: NSObject {
     private final class Correction {
         let from: NSPoint
         let to: NSPoint
+        /// How many times in a row this was corrected.
+        let count: Int
         /// Made for the zoom and the display shown now.
         var isCurrent = true
 
-        init(from: NSPoint, to: NSPoint) {
+        init(from: NSPoint, to: NSPoint, count: Int) {
             self.from = from
             self.to = to
+            self.count = count
         }
     }
 
@@ -86,8 +91,9 @@ final class ScrollPixelAligner: NSObject {
         for clip in clips {
             let position = clip.bounds.origin
             let last = corrections.object(forKey: clip)
-            // The system put it back: the two must not take turns forever.
-            if let last, last.isCurrent, Self.isSame(last.from, position) { continue }
+            // The system may put a list back once, as when the window changes. But the two must not take turns forever.
+            let repeats = last.flatMap { $0.isCurrent && Self.isSame($0.from, position) ? $0.count : nil } ?? 0
+            guard repeats < Self.patience else { continue }
             // Without the last correction, or they would add up: the same list then stood a pixel lower after
             // zooming in to a level than after zooming out to it.
             let standing = last.flatMap { Self.isSame($0.to, position) ? $0 : nil }
@@ -100,7 +106,7 @@ final class ScrollPixelAligner: NSObject {
             clip.scroll(to: target)
             (clip.superview as? NSScrollView)?.reflectScrolledClipView(clip)
             alignments += 1
-            corrections.setObject(Correction(from: start, to: target), forKey: clip)
+            corrections.setObject(Correction(from: start, to: target, count: repeats + 1), forKey: clip)
         }
     }
 
