@@ -60,6 +60,14 @@ enum SharpnessAudit {
             }
             for child in layer.sublayers ?? [] { visit(child, owner: owner) }
         }
+        /// Fields the system may blend: macOS 26 does it only in some states of the window, macOS 27 never.
+        func visit(_ view: NSView) {
+            guard !view.isHidden else { return }
+            if view is NSTextField, !(view is PixelAlignedLabel), view.effectiveAppearance.allowsVibrancy {
+                found.append("\(type(of: view)) with \(view.effectiveAppearance.name.rawValue)")
+            }
+            view.subviews.forEach(visit)
+        }
         func panels(_ controller: NSViewController?) -> [NSView] {
             guard let controller else { return [] }
             if let split = controller as? NSSplitViewController {
@@ -69,6 +77,7 @@ enum SharpnessAudit {
         }
         for panel in panels(window.contentViewController) where !panel.isHiddenOrHasHiddenAncestor {
             if let layer = panel.layer { visit(layer, owner: "panel") }
+            visit(panel)
         }
         return found
     }

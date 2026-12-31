@@ -213,6 +213,9 @@ private struct ScaledWorkspaceContent<Content: View>: View {
                         alignment: .topLeading)
             }
             .environment(\.workspaceZoomFactor, factor)
+            // On a panel's glass SwiftUI has the system blend its text fields with what is behind them, which macOS 26
+            // does in some states of the window. The content has colors of its own and needs no blending.
+            .environment(\.backgroundMaterial, nil)
             // SwiftUI lays this out in logical points and the scale below zooms it. Rounding the layout to
             // the pixels it will occupy after that scale keeps text, shapes and AppKit controls on the device
             // pixel grid; rounded to logical points they land between pixels and are resampled (blurred).
