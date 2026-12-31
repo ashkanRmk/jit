@@ -263,9 +263,12 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
   the lists gave up at the first time; it does after the third now.
 - **A list blurred while Jit was busy in the background** (also on macOS 27). The aligner waited in a sleeping task,
   which wakes on the pool of threads all background work shares. With every thread taken it came after 1.3 s instead of
-  0.1 s, and until then the list stayed as the scroll had left it. The main run loop makes the delayed call now. The
-  check's own scroll of 7.3 pt leaves a list 0.43 px off at 90 %, 0.13 at 125 % and only 0.03 at 110 %, so 0.03 px is
-  a list that was not aligned and not a rounding error.
+  0.1 s, and until then the list stayed as the scroll had left it. The main run loop makes the delayed call now.
+- **CI runs that failed now and then** with lists 0.43, 0.13 or 0.03 px off. That is what the check's own scroll of
+  7.3 pt leaves at 90, 125 and 110 %: these lists were not aligned yet, and 0.03 px was no rounding error. The main
+  thread was held up for as long as 0.9 s at a time there, and the aligner needed it twice; it needs it once now. A
+  test made it worse: it left two menus open, and as all tests share one process on CI, every later one ran inside
+  their run loops (the sharpness tests took 226–256 s instead of 170–181 s). It clicks in a process of its own now.
 
 Main thread per zoom step, Release builds, median of four runs each: 134 ms before all of this section, 140 ms after,
 within the spread of the runs.
