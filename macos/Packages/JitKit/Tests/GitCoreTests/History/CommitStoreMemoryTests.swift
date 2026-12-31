@@ -53,18 +53,21 @@ import Testing
         let repo = try Self.fixture100k(sandbox)
         let handle = try await HistoryFixtures.open(repo)
         let refs = try await handle.refs()
-        let before = Self.liveBlocks()
-        var loader: HistoryLoader? = HistoryLoader(repository: handle, query: HistoryQuery(), refs: refs)
-        let snapshot = try await loader!.ensureLoaded(.max)
-        await loader!.close()
-        loader = nil
-        let after = Self.liveBlocks()
-        let retained = after.blocks - before.blocks
-        print("live blocks retained by a 100k-commit snapshot: \(retained) (\(snapshot.chunks.count) chunks)")
+        var retained = Int.max
         // Expected ~15 column buffers per chunk + 2 strings per author (≈ 1k blocks). `malloc_zone_statistics`
-        // is process-wide, so suites running in parallel add noise (≈ 4k blocks seen on CI). A per-commit
-        // object would add ≥ 100k blocks; 10 % of the commit count separates the two cleanly.
-        #expect(retained < snapshot.count / 10)
-        withExtendedLifetime(snapshot) {}
+        // is process-wide, so suites running in parallel add noise: ≈ 4k blocks seen on CI, and ≈ 65k when one opens a
+        // window meanwhile. A per-commit object would add ≥ 100k blocks every time, so one quiet measurement is enough.
+        for _ in 0..<3 where retained >= 100_000 / 10 {
+            let before = Self.liveBlocks()
+            var loader: HistoryLoader? = HistoryLoader(repository: handle, query: HistoryQuery(), refs: refs)
+            let snapshot = try await loader!.ensureLoaded(.max)
+            await loader!.close()
+            loader = nil
+            retained = Self.liveBlocks().blocks - before.blocks
+            #expect(snapshot.count == 100_000)
+            print("live blocks retained by a 100k-commit snapshot: \(retained) (\(snapshot.chunks.count) chunks)")
+            withExtendedLifetime(snapshot) {}
+        }
+        #expect(retained < 100_000 / 10)
     }
 }

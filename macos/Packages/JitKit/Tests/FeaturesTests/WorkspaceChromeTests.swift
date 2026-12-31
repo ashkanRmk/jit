@@ -171,8 +171,14 @@ import Testing
         var seen: [CGFloat: [String]] = [:]
         for level in Self.upAndDown {
             await zoom(stage, to: level)
-            await ClosedTabDeallocatesTests.spin(200)
-            let look = try look(of: stage)
+            var look = [String]()
+            // What stays counts: the system may still be moving its glass, like right after the window opened.
+            for _ in 0..<10 {
+                await ClosedTabDeallocatesTests.spin(200)
+                let last = look
+                look = try self.look(of: stage)
+                if look == last { break }
+            }
             guard let before = seen[level.factor] else {
                 seen[level.factor] = look
                 continue
