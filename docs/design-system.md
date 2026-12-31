@@ -173,12 +173,14 @@ picture of the right size that starts between two pixels is spread over both. Us
 | Label of a menu, picker or toggle | `zoomedLabel()` on the label |
 | Segmented picker | `SegmentSwitch`: the system's control with a zoomed font (a `Picker`'s labels never exceed 13 pt) |
 | Menu, pop-up button | `zoomedControl()`, applied last, outside `controlSize`: drawn by the system at its real size. With a symbol as its label also `buttonStyle(.plain)`: borderless symbols keep one size |
+| Menu beside glass buttons | `GlassMenu`: a real glass button with the menu on top. A menu with a glass style does not follow the zoom |
+| Symbol as a glass button's only label | `ButtonSymbol`: a glass button is as high as its label, and symbols differ |
 | Text field | `zoomedField()`, which also checks the height SwiftUI gives it |
 | Content of a `List` row | `zoomedListRow()` |
 | Content of a sheet or popover | `outsideWorkspaceZoom()` |
 | AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` (never the image view inside SwiftUI: endless layout) |
 | AppKit symbol button | `PixelAlignedSymbolButton` |
-| AppKit rows, cells and self-drawing views | `PixelAlignedTableRowView`, `PixelAlignedTableCellView`, `PixelAlignedView` |
+| AppKit rows, cells and self-drawing views | `PixelAlignedTableRowView`, `PixelAlignedTableCellView`, `PixelAlignedView`. A cell starts and ends with its column, which has to be a whole number of pixels wide; one that spans all columns needs the row's `spanningCellInsets` |
 | Shapes and pictures in the graph | `GraphPixels`; pictures are rendered at the size they have on the display |
 
 `ScrollPixelAligner` puts every scrolled list of the workspace back on a whole pixel once it comes to rest.

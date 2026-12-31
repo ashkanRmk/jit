@@ -223,14 +223,36 @@ comparing a window with itself at another zoom or from the other side:
 - **Text fields.** SwiftUI remembers a font's line height under the address of a temporary font. When the address is
   used again, the field gets the old height: 17 pt instead of 23 at 150 %, in about one zoom step of seventy.
 
-Tests: `WorkspaceChromeTests` (17), `SidebarFilterTests` and `SlimScrollerTests` are new, and `SharpnessTests` also
-fails on blended layers. All pass on a 1× and a 2× display. GitCore: 515 of 520 pass with two
+Tests: `WorkspaceChromeTests` (18), `GlassMenuTests`, `SidebarFilterTests` and `SlimScrollerTests` are new, and
+`SharpnessTests` also fails on blended layers. All pass on a 1× and a 2× display. GitCore: 515 of 520 pass with two
 processes at once; the other five hit time limits there and pass alone. Services 251 and DesignSystem 15 pass.
 Snapshots: 48 differ on this machine, 51 without the change, none newly.
 
 Longest pause between two frames, Release builds before and after in turn, same repository: a zoom step 67 to 128 ms
 before and 83 to 132 ms after, a tab switch 54 to 101 ms and 72 to 90 ms, opening or closing a side panel 29 to
 45 ms and 28 to 41 ms. No difference beyond the spread of the runs.
+
+### The same on macOS 26
+
+Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a small screen, and found more:
+
+- **The sidebar floats 8 pt inside its column** there, so the width of its view is not where it ends. Each time the
+  width was saved and restored it lost those 8 pt, and the toolbar began too far left. Its edge is measured now.
+- **Cells take their place from their column.** A table rounds the frames of cells to half points and does not always
+  do it again after a zoom, so a cell could end a pixel before its row. The sidebar's single column collected the same
+  rounding; it is fitted to the list, and the sidebar's edge to the pixels, at each level.
+- **"…" beside Commit and in the Blame bar.** A menu with a glass style does not follow the zoom. It is a real glass
+  button with the menu on top (`GlassMenu`), as high as its neighbours because its symbol is as high as a line of text.
+- **The toolbar stayed behind from 150 to 125 %**, 73 pt too far right, in a window that is too low for the workspace
+  (also on macOS 27). The toolbar listens to the split view's divider, which is as high at both levels there and so
+  did not report a change. The zoom reports it now.
+- **A sidebar title a pixel higher** after zooming out than after zooming in. AppKit rounds a label's height up to
+  pixels where it is in the window, and rounding noise there made 16 points 17: at 3 of 1,000 places, on macOS 27 too.
+- **Tabs half a point apart.** The toolbar rounds the width of an item up and centres a narrower view in it. The strip
+  takes whole points.
+
+Main thread per zoom step, Release builds, median of four runs each: 134 ms before all of this section, 140 ms after,
+within the spread of the runs.
 
 ## 0.0.9 release verification
 
