@@ -54,7 +54,7 @@ CI dashboards remain on your Git hosting service.
   review resets before applying them.
 - **Work on branches in separate folders.** Create and manage worktrees from the sidebar, open each
   checkout in a tab, and move, lock, or safely remove it. Missing registrations can be pruned. See the
-  [worktree guide](docs/features/worktrees.md) and [0.1.9 release notes](docs/releases/v0.1.9.md).
+  [worktree guide](docs/features/worktrees.md).
 - **Keep projects and accounts organized.** Open repositories in tabs, manage tags, and switch between
   work and personal profiles. Connect to GitHub and GitLab using SSH keys or personal access tokens.
 
@@ -70,8 +70,8 @@ then go to **System Settings → Privacy & Security → Open Anyway** and confir
 
 ### Updating
 
-**Upgrading from 0.1.7 or earlier?** Jit 0.1.9 introduces a new update signing key.
-Download and verify the DMG from GitHub Releases, quit Jit, and replace it in Applications.
+**Upgrading from 0.1.8 or earlier?** Jit 0.1.9 introduced a new update signing key.
+Download and verify the newest DMG from GitHub Releases, quit Jit, and replace it in Applications.
 After this one-time manual upgrade, future signed updates can install in the app.
 See the [key migration instructions](docs/releases/v0.1.9.md).
 
