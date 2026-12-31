@@ -16,17 +16,22 @@ enum SharpnessAudit {
         let kind: String
         /// Pixels per point the bitmap was drawn with, and pixels per point it covers on screen.
         let drawn, shown: CGFloat
-        /// Distance from the bitmap's corner to the nearest whole device pixel.
-        let off: CGFloat
+        /// Distance from the bitmap's corner to the nearest whole device pixel, across and down.
+        let off: CGSize
         /// In window points from the top left.
         let rect: NSRect
         let owner: String
 
         var description: String {
             "\(kind) drawn at \((drawn * 1000).rounded() / 1000)×, shown at \((shown * 1000).rounded() / 1000)×, "
-                + "\((off * 1000).rounded() / 1000) px off the grid, at \(rect.integral) in \(owner)"
+                + "\((off.width * 1000).rounded() / 1000) and \((off.height * 1000).rounded() / 1000) px off the grid, "
+                + "at \(rect.integral) in \(owner)"
         }
     }
+
+    /// How many pixels off the grid nobody can see: one twentieth of the next pixel is mixed in then. macOS 26 once left
+    /// a graph 0.03 off by rounding, and what looked blurred was a tenth to a half.
+    private static let tolerance: CGFloat = 0.05
 
     /// AppKit labels that show an ellipsis although their row has room for the whole text.
     static func needlesslyCutLabels(in window: NSWindow) -> [String] {
@@ -121,8 +126,12 @@ enum SharpnessAudit {
             return abs(pixels - pixels.rounded())
         }
         let atRealSize = abs(shown - window.backingScaleFactor) < 0.005
-        let off = isSystemPlaced(layer, atRealSize: atRealSize) ? 0 : max(between(corner.x), between(corner.y))
-        guard abs(shown - layer.contentsScale) > 0.005 * shown || off > 0.02 else { return nil }
+        let off =
+            isSystemPlaced(layer, atRealSize: atRealSize)
+            ? CGSize.zero : CGSize(width: between(corner.x), height: between(corner.y))
+        guard abs(shown - layer.contentsScale) > 0.005 * shown || max(off.width, off.height) > tolerance else {
+            return nil
+        }
         var rect = layer.convert(layer.bounds, to: top)
         if !(top.contentsAreFlipped()) { rect.origin.y = root.bounds.height - rect.maxY }
         return SoftLayer(
