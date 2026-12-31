@@ -301,7 +301,9 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             } ?? 0
         let updatesWidth = max(Self.systemItemWidth, (updatesItem?.view?.fittingSize.width ?? 0) + Space.s6)
         let trailing = Self.trailingInset + activityWidth + updatesWidth
-        let strip = max(TabMetrics.minWidth + TabMetrics.newTabButton, window.frame.width - origin - trailing)
+        // Whole points: the toolbar rounds the item's width up and puts a narrower view in its middle.
+        let strip = max(
+            TabMetrics.minWidth + TabMetrics.newTabButton, (window.frame.width - origin - trailing).rounded(.down))
         if let stripWidth, abs(stripWidth.constant - strip) > 0.5 {
             stripWidth.constant = strip
             isSettled = false
@@ -815,7 +817,17 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             Task { @MainActor in self?.observeZoom() }
         }
         let factor = CGFloat(model.preferences.zoomLevel.factor)
+        let splitView = (container.current as? any SidebarColumnHost)?.splitView
+        let height = splitView?.bounds.height ?? 0
         container.setZoom(factor)
+        // The toolbar follows the sidebar when the split view says that the divider changed. In a window that is too low
+        // for the workspace, the split view is as high at 125 % as at 150 % and does not say it: the logotype and the
+        // tabs stayed where they were.
+        if let splitView, abs(splitView.bounds.height - height) < 0.5 {
+            NotificationCenter.default.post(
+                name: NSSplitView.didResizeSubviewsNotification, object: splitView,
+                userInfo: ["NSSplitViewDividerIndex": 0])
+        }
         updateChromeWidth()
     }
 

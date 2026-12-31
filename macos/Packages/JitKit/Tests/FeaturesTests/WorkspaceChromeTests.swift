@@ -148,7 +148,8 @@ import Testing
             guard !view.isHidden else { return }
             if let control = view as? NSControl, !(control is NSScroller), let font = control.font {
                 let size = String(format: "%.2f", font.pointSize)
-                lines.append("\(type(of: view)) font \(size) \(short(view.convert(view.bounds, to: content)))")
+                let frame = short(view.convert(view.bounds, to: content))
+                lines.append("\(type(of: view)) \"\(control.stringValue)\" font \(size) \(frame)")
             }
             view.subviews.forEach(visit)
         }
@@ -157,11 +158,11 @@ import Testing
     }
 
     /// A level looks the same whether one zoomed in or out to it. The second width falls between two pixels at most
-    /// levels, like the default one does on macOS 26.
-    @Test(arguments: [PanelMetrics.sidebarDefault, 253])
-    func aLevelLooksTheSameFromBothSides(sidebar: CGFloat) async throws {
+    /// levels, like the default one does on macOS 26. The lower window scrolls at a high zoom.
+    @Test(arguments: [PanelMetrics.sidebarDefault, 253], [920, 674])
+    func aLevelLooksTheSameFromBothSides(sidebar: CGFloat, height: CGFloat) async throws {
         let (stage, workbench) = try await stage(
-            try GitSandbox(), size: NSSize(width: 1500, height: 920), commits: 12)
+            try GitSandbox(), size: NSSize(width: 1500, height: height), commits: 12)
         defer { stage.controller.close() }
         stage.model.layout.sidebarWidth = sidebar
         workbench.willBecomeVisible()
@@ -311,8 +312,10 @@ import Testing
         return items
     }
 
-    @Test func theToolbarLooksTheSameAtEveryZoom() async throws {
-        let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: 920))
+    /// In the lower window the workspace scrolls at a high zoom.
+    @Test(arguments: [920, 674])
+    func theToolbarLooksTheSameAtEveryZoom(height windowHeight: CGFloat) async throws {
+        let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: windowHeight))
         defer { stage.controller.close() }
         stage.model.newTab()
         stage.model.select(try #require(stage.model.tabs.first).id)
@@ -465,6 +468,24 @@ import Testing
                 #expect(here == there, "\(name): \(here), in the repository \(there)")
             }
         }
+    }
+
+    /// In a window that is too low for the workspace, the divider is as high at 125 % as at 150 %. Nothing changes inside
+    /// the split view then, which is all the toolbar listens to.
+    @Test func aNewTabsToolbarFollowsTheZoomInALowWindow() async throws {
+        let (stage, _) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: 674))
+        defer { stage.controller.close() }
+        stage.model.newTab()
+        await SharpnessTests.settled { stage.controller.activeWorkbench == nil }
+        await zoom(stage, to: .percent100)
+        await zoom(stage, to: .percent125)
+        let before = try toolbarItems(stage)
+        await zoom(stage, to: .percent150)
+        #expect(try toolbarItems(stage) != before)
+        await zoom(stage, to: .percent125)
+        await ClosedTabDeallocatesTests.spin(200)
+        let after = try toolbarItems(stage)
+        #expect(after == before, "\(after), before \(before)")
     }
 
     /// The tab strip never falls into the toolbar's overflow menu, whatever stands beside it.
