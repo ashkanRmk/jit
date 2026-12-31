@@ -248,6 +248,8 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
   did not report a change. The zoom reports it now.
 - **A sidebar title a pixel higher** after zooming out than after zooming in. AppKit rounds a label's height up to
   pixels where it is in the window, and rounding noise there made 16 points 17: at 3 of 1,000 places, on macOS 27 too.
+- **The inspector a pixel wider** after zooming out than after zooming in, on a Retina display at 75 and 125 %. Its
+  divider was allowed to be half a point off. It is placed on a pixel now, like the sidebar's.
 - **Tabs half a point apart.** The toolbar rounds the width of an item up and centres a narrower view in it. The strip
   takes whole points.
 

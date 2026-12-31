@@ -158,11 +158,13 @@ import Testing
     }
 
     /// A level looks the same whether one zoomed in or out to it. The second width falls between two pixels at most
-    /// levels, like the default one does on macOS 26. The lower window scrolls at a high zoom.
-    @Test(arguments: [PanelMetrics.sidebarDefault, 253], [920, 674])
-    func aLevelLooksTheSameFromBothSides(sidebar: CGFloat, height: CGFloat) async throws {
-        let (stage, workbench) = try await stage(
-            try GitSandbox(), size: NSSize(width: 1500, height: height), commits: 12)
+    /// levels, like the default one does on macOS 26. The lower window scrolls at a high zoom, and the inspector's width
+    /// there falls between two pixels at 125 %.
+    @Test(
+        arguments: [PanelMetrics.sidebarDefault, 253],
+        [NSSize(width: 1500, height: 920), NSSize(width: 1492, height: 674)])
+    func aLevelLooksTheSameFromBothSides(sidebar: CGFloat, size: NSSize) async throws {
+        let (stage, workbench) = try await stage(try GitSandbox(), size: size, commits: 12)
         defer { stage.controller.close() }
         stage.model.layout.sidebarWidth = sidebar
         workbench.willBecomeVisible()
@@ -247,7 +249,11 @@ import Testing
                 await ClosedTabDeallocatesTests.spin(400)
                 hovered = try surface()
             }
-            #expect(abs(hovered - resting) > 0.03, "\(level): nothing shows that the pointer is over the button")
+            withKnownIssue("Someone is typing on this Mac", isIntermittent: true) {
+                #expect(abs(hovered - resting) > 0.03, "\(level): nothing shows that the pointer is over the button")
+            } when: {
+                TestPointer.isHiddenByTyping
+            }
             try send(.mouseMoved, at: NSPoint(x: center.x - 200, y: center.y))
             var left = try surface()
             for _ in 0..<30 where abs(left - resting) >= 0.01 {
@@ -666,6 +672,14 @@ import Testing
     }
 
     static func remove() { place = nil }
+
+    /// macOS hides the real pointer from a key press until the mouse moves, and nothing reacts to a pointer then.
+    static var isHiddenByTyping: Bool {
+        func age(_ type: CGEventType) -> CFTimeInterval {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: type)
+        }
+        return age(.keyDown) < age(.mouseMoved)
+    }
 }
 
 extension NSWindow {
