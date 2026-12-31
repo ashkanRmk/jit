@@ -252,6 +252,14 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
   divider was allowed to be half a point off. It is placed on a pixel now, like the sidebar's.
 - **Tabs half a point apart.** The toolbar rounds the width of an item up and centres a narrower view in it. The strip
   takes whole points.
+- **Text fields in the panels blended with the glass.** SwiftUI has the system blend a field with what is behind a
+  glass panel, and macOS 26 does so in some states of the window. The content has its own colors and needs no blending.
+- **The commit panel 12 pt higher** at 100 % after 125 % (also on macOS 27, about one zoom step in a hundred). SwiftUI
+  can give a field the line height of the last zoom's font, and only the filter fields were checked for it. Summary and
+  Description are checked too now; Description by the number of lines its text has, because six lines at 125 % are as
+  high as five at 150 %.
+- **A list blurred until the next zoom** when something put it back to where it had been scrolled, once. The aligner of
+  the lists gave up at the first time; it does after the third now.
 
 Main thread per zoom step, Release builds, median of four runs each: 134 ms before all of this section, 140 ms after,
 within the spread of the runs.
