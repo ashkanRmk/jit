@@ -36,13 +36,17 @@ import Testing
         }
 
         func distance(to other: Geometry) -> CGFloat {
-            zip(
-                [actionBar, inspector, branchHeader, panes],
-                [other.actionBar, other.inspector, other.branchHeader, other.panes]
-            )
-            .map { max(abs($0.minX - $1.minX), abs($0.minY - $1.minY), abs($0.maxX - $1.maxX), abs($0.maxY - $1.maxY)) }
-            .max() ?? 0
+            var largest: CGFloat = 0
+            for (mine, theirs) in zip(rects, other.rects) {
+                let edges: [CGFloat] = [
+                    mine.minX - theirs.minX, mine.minY - theirs.minY, mine.maxX - theirs.maxX, mine.maxY - theirs.maxY,
+                ]
+                for edge in edges { largest = max(largest, abs(edge)) }
+            }
+            return largest
         }
+
+        private var rects: [NSRect] { [actionBar, inspector, branchHeader, panes] }
     }
 
     static func first<V: NSView>(_ type: V.Type, in view: NSView) -> V? {
