@@ -129,6 +129,8 @@ private struct ZoomFontModifier: ViewModifier {
             // the offset of a place it had already left. So it looks once more when the frame is done.
             Task { @MainActor in checks += 1 }
         }
+        // A field may have the height of the last zoom, and the report of that may be the one SwiftUI drops.
+        .onChange(of: zoom) { if isField { Task { @MainActor in checks += 1 } } }
     }
 
     private var zoomedFont: NSFont { font.scaled(by: zoom).resolve(in: fonts).ctFont as NSFont }
