@@ -29,9 +29,9 @@ enum SharpnessAudit {
         }
     }
 
-    /// How many pixels off the grid nobody can see: one twentieth of the next pixel is mixed in then. macOS 26 once left
-    /// a graph 0.03 off by rounding, and what looked blurred was a tenth to a half.
-    private static let tolerance: CGFloat = 0.05
+    /// How many pixels off the grid nobody can see. Not more: at 110 % `scrollABit` leaves a list only 0.03 off, so a
+    /// wider limit misses a list that was not aligned.
+    private static let tolerance: CGFloat = 0.02
 
     /// AppKit labels that show an ellipsis although their row has room for the whole text.
     static func needlesslyCutLabels(in window: NSWindow) -> [String] {

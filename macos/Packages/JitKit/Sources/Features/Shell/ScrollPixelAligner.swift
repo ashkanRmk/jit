@@ -11,7 +11,7 @@ import DesignSystem
 /// last change; nothing runs while nothing scrolls.
 @MainActor
 final class ScrollPixelAligner: NSObject {
-    static let delay: Duration = .milliseconds(100)
+    static let delay: TimeInterval = 0.1
     /// How many times in a row a position is corrected that something puts back.
     static let patience = 3
 
@@ -19,7 +19,6 @@ final class ScrollPixelAligner: NSObject {
     private let moved = NSHashTable<NSClipView>.weakObjects()
     /// Lists whose rows are checked too: SwiftUI on macOS 26 leaves some where the previous zoom put them.
     private let tables = NSHashTable<NSTableView>.weakObjects()
-    private var pending: Task<Void, Never>?
     /// The last correction of each view.
     private let corrections = NSMapTable<NSClipView, Correction>.weakToStrongObjects()
     /// How many times a position was corrected (tests).
@@ -73,17 +72,14 @@ final class ScrollPixelAligner: NSObject {
         schedule()
     }
 
+    /// The main run loop makes the delayed call. A sleeping task wakes on the shared pool of threads instead, and lists
+    /// stayed blurred for as long as background work kept all of those busy.
     private func schedule() {
-        pending?.cancel()
-        pending = Task { [weak self] in
-            try? await Task.sleep(for: Self.delay)
-            guard !Task.isCancelled else { return }
-            self?.alignMoved()
-        }
+        Self.cancelPreviousPerformRequests(withTarget: self, selector: #selector(alignMoved), object: nil)
+        perform(#selector(alignMoved), with: nil, afterDelay: Self.delay, inModes: [.common])
     }
 
-    private func alignMoved() {
-        pending = nil
+    @objc private func alignMoved() {
         let clips = moved.allObjects
         moved.removeAllObjects()
         for table in tables.allObjects { table.enumerateAvailableRowViews { row, _ in row.alignToPixels() } }

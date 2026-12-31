@@ -186,6 +186,32 @@ import Testing
         #expect(stage.viewport.aligner.alignments <= count + 3, "still taking turns")
     }
 
+    /// Background work that keeps every thread of the shared pool busy must not hold up what is seen.
+    @Test func aListIsAlignedInTimeWhileBackgroundWorkIsBusy() async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await Self.repository(sandbox)
+        let stage = try Stage(sandbox)
+        defer { stage.controller.close() }
+        let workbench = try await stage.open(repo)
+        await Self.settled { !workbench.inspectorModel.files.isEmpty }
+        stage.model.preferences.zoomLevel = .percent90
+        await ClosedTabDeallocatesTests.spin(400)
+        let clip = try #require(workbench.graph?.tableView.enclosingScrollView?.contentView)
+        let work = [TaskPriority.high, .medium].flatMap { priority in
+            (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
+                Task.detached(priority: priority) { _ = usleep(400_000) }
+            }
+        }
+        SharpnessAudit.scrollABit(in: stage.window)
+        let between = clip.bounds.origin
+        // Not `Task.sleep`, which waits for a thread of the pool as well.
+        await withCheckedContinuation { done in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { done.resume() }
+        }
+        #expect(clip.bounds.origin != between)
+        for task in work { await task.value }
+    }
+
     /// SwiftUI on macOS 26 can leave a row where the previous zoom level put it.
     @Test func rowsLeftBetweenPixelsAreAlignedAfterAZoomChange() async throws {
         let sandbox = try GitSandbox()

@@ -178,7 +178,7 @@ between two device pixels, and pictures drawn inside a view's own bitmap are no 
 positions and scrolled lists, it reported about 3,000 findings on the screens it had passed. Fixed:
 
 - **Scrolled lists.** A list came to rest at a fraction of a pixel and all of it was blurred.
-  `ScrollPixelAligner` moves it by less than a pixel, once, 100 ms after the last movement. No timer, and a
+  `ScrollPixelAligner` moves it by less than a pixel, once, 100 ms after the last movement. No repeating timer, and a
   position the system restores is left alone.
 - **Graph.** Discs, lines, bars and labels are computed in device pixels (`GraphPixels`), and author pictures are
   rendered at the size they have on the display instead of being scaled a second time.
@@ -261,6 +261,11 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
   under which SwiftUI remembers the height; the field gets a font of ours for it now, and 21,600 zooms were right.
 - **A list blurred until the next zoom** when something put it back to where it had been scrolled, once. The aligner of
   the lists gave up at the first time; it does after the third now.
+- **A list blurred while Jit was busy in the background** (also on macOS 27). The aligner waited in a sleeping task,
+  which wakes on the pool of threads all background work shares. With every thread taken it came after 1.3 s instead of
+  0.1 s, and until then the list stayed as the scroll had left it. The main run loop makes the delayed call now. The
+  check's own scroll of 7.3 pt leaves a list 0.43 px off at 90 %, 0.13 at 125 % and only 0.03 at 110 %, so 0.03 px is
+  a list that was not aligned and not a rounding error.
 
 Main thread per zoom step, Release builds, median of four runs each: 134 ms before all of this section, 140 ms after,
 within the spread of the runs.
