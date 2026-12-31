@@ -23,7 +23,7 @@ import Testing
         let window = MainWindowController(model: model)
         defer { window.close() }
         window.showWindow(nil)
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { window.activeGraph?.loadedCount ?? 0 > 0 })
@@ -79,7 +79,7 @@ import Testing
         model.restore(nil)
         let window = MainWindowController(model: model)
         defer { window.close() }
-        window.showWindow(nil); model.setForeground(true)
+        window.showWindow(nil); model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path)); await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { window.activeGraph?.loadedCount == 1 })
         let graph = try #require(window.activeGraph)

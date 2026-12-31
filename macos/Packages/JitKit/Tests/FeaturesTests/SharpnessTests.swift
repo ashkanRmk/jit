@@ -37,7 +37,7 @@ import Testing
                 window.setFrameOrigin(screen.visibleFrame.origin)
             }
             viewport = controller.workspace
-            model.setForeground(true)
+            model.stayInForeground()
         }
 
         func open(_ repo: TestRepo) async throws -> WorkbenchController {

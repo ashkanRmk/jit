@@ -53,7 +53,7 @@ import Testing
         model.restore(nil)
         var controller: MainWindowController? = MainWindowController(model: model)
         controller?.showWindow(nil)
-        model.setForeground(true)
+        model.stayInForeground()
 
         var probes: [Weak] = []
         do {

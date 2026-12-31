@@ -172,7 +172,7 @@ struct SnapshotTests {
         let window = MainWindowController(model: model)
         window.window?.appearance = variant.appearance
         window.showWindow(nil)
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { window.activeGraph?.loadedCount ?? 0 >= 6 })

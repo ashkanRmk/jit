@@ -123,7 +123,7 @@ import Testing
         model.restore(nil)
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         let graph = try #require(await waitForGraph(controller))

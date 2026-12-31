@@ -101,7 +101,7 @@ import Testing
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
         defer { controller.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(
@@ -142,7 +142,7 @@ import Testing
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
         defer { controller.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { controller.activeGraph?.selectedOID != nil })
@@ -233,7 +233,7 @@ import Testing
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
         defer { controller.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { controller.activeGraph?.selectedOID != nil })

@@ -24,7 +24,7 @@ import Testing
         try await repo.commit("First")
         let model = ClosedTabDeallocatesTests.makeModel(sandbox)
         model.restore(nil)
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         let tab = try #require(model.activeTab)
@@ -66,7 +66,7 @@ import Testing
         model.restore(nil)
         let window = MainWindowController(model: model)
         window.showWindow(nil)
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { window.activeGraph?.selectedOID == head })
@@ -133,7 +133,7 @@ import Testing
         let window = MainWindowController(model: model)
         window.showWindow(nil)
         defer { window.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(
@@ -189,7 +189,7 @@ import Testing
         let window = MainWindowController(model: model)
         window.showWindow(nil)
         defer { window.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { window.activeGraph?.loadedCount == 4 })
