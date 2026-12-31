@@ -314,18 +314,10 @@ struct CommitComposerView: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(model.disabledReason != nil)
                 .help(model.disabledReason ?? "\(model.commitTitle) (⌘↩)")
-                Menu {
+                GlassMenu("More commit options") {
                     Button("Commit Without Running Hooks…") { confirmsNoVerify = true }
                         .disabled(model.disabledReason != nil)
-                } label: {
-                    Image(systemName: "ellipsis").zoomedLabel()
                 }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .secondaryGlassButton()
-                .fixedSize()
-                .accessibilityLabel("More commit options")
-                .zoomedControl()
             }
             .controlSize(.extraLarge)
         }

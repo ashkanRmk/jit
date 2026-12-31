@@ -21,7 +21,7 @@ import Testing
 
     static let glassCalls = [
         "jitGlass(", "primaryGlassButton(", "secondaryGlassButton(", "tintedGlassBar(",
-        "GlassControlGroup", "FloatingGlassCapsule", ".glassEffect(", "NSGlassEffectView",
+        "GlassControlGroup", "GlassMenu(", "FloatingGlassCapsule", ".glassEffect(", "NSGlassEffectView",
         "buttonStyle(.glass", "NSVisualEffectView", "CIFilter", ".blur(radius:",
     ]
 

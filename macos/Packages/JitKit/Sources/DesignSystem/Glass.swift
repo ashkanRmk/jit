@@ -112,6 +112,61 @@ struct GlassButtonStyle: ViewModifier {
     }
 }
 
+/// A symbol that is the whole label of a glass button.
+///
+/// A glass button is as high as its label, and symbols differ: "…" made a button two thirds as high as the one with a
+/// text beside it. This has the height of a line of text.
+public struct ButtonSymbol: View {
+    let name: String
+
+    public init(_ name: String) { self.name = name }
+
+    public var body: some View {
+        ZStack {
+            Text(verbatim: " ").accessibilityHidden(true)
+            Image(systemName: name)
+        }
+    }
+}
+
+/// A menu that looks like a `secondaryGlassButton` with a symbol, for a place beside such buttons.
+///
+/// A menu with a system glass style is a pop-up button that the system draws itself, with a symbol that keeps its
+/// size when the workspace is zoomed. So a real button gives this one its looks, and the menu lies invisibly on top.
+public struct GlassMenu<Content: View>: View {
+    let title: String
+    let symbol: String
+    let content: Content
+
+    public init(_ title: String, symbol: String = "ellipsis", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbol = symbol
+        self.content = content()
+    }
+
+    public var body: some View {
+        Button {
+        } label: {
+            ButtonSymbol(symbol)
+        }
+        .secondaryGlassButton()
+        .focusable(false)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .overlay {
+            Menu {
+                content
+            } label: {
+                Color.clear.contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel(title)
+        }
+    }
+}
+
 /// Neighbouring custom glass controls rendered (and morphed) as one surface.
 public struct GlassControlGroup<Content: View>: View {
     let spacing: CGFloat

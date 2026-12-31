@@ -232,18 +232,33 @@ extension NSRect {
 
     /// The requested frame with each edge on the nearest device pixel of the superview.
     ///
-    /// A cell is as high as its row: no table here has space between its rows. The table rounds the frames of cells
-    /// to half points on their own, and does not do it again when the zoom goes back, so a cell could end a pixel
-    /// before its row, or a level look different after zooming in than after zooming out.
+    /// A cell is as high as its row: no table here has space between its rows. And it is as wide as its column. The
+    /// table rounds the frames of cells on their own, and does not always do it again when the zoom changes, so a
+    /// cell could end a pixel before its row or its column, or a level look different after zooming in than after
+    /// zooming out.
     func aligned(in view: NSView) -> NSRect? {
         guard let requested else { return nil }
         guard view.window != nil, let superview = view.superview else { return requested }
-        var frame = superview.pixelAligned(requested)
-        if superview is NSTableRowView {
-            frame.origin.y = 0
-            frame.size.height = superview.bounds.height
-        }
+        guard let row = superview as? NSTableRowView else { return superview.pixelAligned(requested) }
+        var frame = row.pixelAligned(place(of: view, in: row) ?? requested)
+        frame.origin.y = 0
+        frame.size.height = row.bounds.height
         return frame
+    }
+
+    /// Where the cell belongs in its row, without the table's rounding. Nil if only the table knows: the user is
+    /// dragging a column, and the cells make room for it.
+    private func place(of cell: NSView, in row: NSTableRowView) -> NSRect? {
+        guard let table = row.superview as? NSTableView, (table.headerView?.draggedColumn ?? -1) < 0 else { return nil }
+        let index = table.row(for: row)
+        guard index >= 0 else { return nil }
+        let column = table.column(for: cell)
+        if column >= 0 { return table.convert(table.frameOfCell(atColumn: column, row: index), to: row) }
+        guard let insets = (row as? PixelAlignedTableRowView)?.spanningCellInsets else { return nil }
+        let isMirrored = table.userInterfaceLayoutDirection == .rightToLeft
+        return NSRect(
+            x: isMirrored ? insets.trailing : insets.leading, y: 0,
+            width: row.bounds.width - insets.leading - insets.trailing, height: row.bounds.height)
     }
 }
 
@@ -256,6 +271,16 @@ extension PixelAlignedView: PixelAlignedCell {}
 /// A table row that sits on the device pixel grid.
 open class PixelAlignedTableRowView: NSTableRowView {
     private var tableFrame = RequestedFrame()
+
+    /// The room beside a cell that spans all columns (a source list's section title). The cell has no column to take
+    /// its place from.
+    public var spanningCellInsets: (leading: CGFloat, trailing: CGFloat)? {
+        didSet { alignCells() }
+    }
+
+    private func alignCells() {
+        for case let cell as any PixelAlignedCell in subviews { cell.pixelGridDidChange() }
+    }
 
     open override var isSelected: Bool { didSet { updateButtons() } }
     open override var isEmphasized: Bool { didSet { updateButtons() } }
@@ -275,12 +300,10 @@ open class PixelAlignedTableRowView: NSTableRowView {
     /// Aligns the frame again: the zoom or the display changed.
     public func pixelGridDidChange() {
         guard let target = tableFrame.aligned(in: self) else { return }
-        let height = super.frame.height
         tableFrame.begin()
         defer { tableFrame.end() }
         super.frame = target
-        guard target.height != height else { return }
-        for case let cell as any PixelAlignedCell in subviews { cell.pixelGridDidChange() }
+        alignCells()
     }
 
     open override var frame: NSRect {

@@ -88,6 +88,8 @@ enum SidebarMetrics {
     /// The containers are a light wash so the sidebar's glass shows through them (0.0.3).
     static let cardOpacity: Double = 0.45
     static let rowHeight: CGFloat = 26
+    /// Where a source list puts a section's title in its row, before it rounds that to the pixels of the zoom level.
+    static let sectionInsets = (leading: CGFloat(14), trailing: CGFloat(2))
     static let footerHeight: CGFloat = 44
     /// The logotype in the toolbar, above the sidebar.
     static let logotypeHeight: CGFloat = 22

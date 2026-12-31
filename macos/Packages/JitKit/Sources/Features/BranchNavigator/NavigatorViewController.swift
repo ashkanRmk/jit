@@ -377,9 +377,15 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
     /// Rows on whole device pixels: the source list's own spacing between sections is in points.
     func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         let id = NSUserInterfaceItemIdentifier("navigatorRow")
-        if let row = outlineView.makeView(withIdentifier: id, owner: nil) as? PixelAlignedTableRowView { return row }
-        let row = PixelAlignedTableRowView()
+        let row =
+            outlineView.makeView(withIdentifier: id, owner: nil) as? PixelAlignedTableRowView
+            ?? PixelAlignedTableRowView()
         row.identifier = id
+        if case .section = (item as? NavigatorNode)?.kind {
+            row.spanningCellInsets = SidebarMetrics.sectionInsets
+        } else {
+            row.spanningCellInsets = nil
+        }
         return row
     }
 

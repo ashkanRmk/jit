@@ -156,10 +156,15 @@ import Testing
         return lines
     }
 
-    /// A level looks the same whether one zoomed in or out to it.
-    @Test func aLevelLooksTheSameFromBothSides() async throws {
-        let (stage, _) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: 920), commits: 12)
+    /// A level looks the same whether one zoomed in or out to it. The second width falls between two pixels at most
+    /// levels, like the default one does on macOS 26.
+    @Test(arguments: [PanelMetrics.sidebarDefault, 253])
+    func aLevelLooksTheSameFromBothSides(sidebar: CGFloat) async throws {
+        let (stage, workbench) = try await stage(
+            try GitSandbox(), size: NSSize(width: 1500, height: 920), commits: 12)
         defer { stage.controller.close() }
+        stage.model.layout.sidebarWidth = sidebar
+        workbench.willBecomeVisible()
         var seen: [CGFloat: [String]] = [:]
         for level in Self.upAndDown {
             await zoom(stage, to: level)
@@ -322,12 +327,20 @@ import Testing
         for level in Self.upAndDown + [.percent150, .percent75] {
             await zoom(stage, to: level)
             let name = "\(Int(level.factor * 100)) %"
+            func sidebarEdge() -> CGFloat {
+                workbench.view.convert(NSPoint(x: workbench.sidebarWidth, y: 0), to: nil).x
+            }
+            // The toolbar follows the sidebar when the system has laid it out, some turns of the run loop later.
+            await SharpnessTests.settled {
+                guard let logo = try? toolbarItems(stage)[logotype] else { return false }
+                return logo.maxX < sidebarEdge() && sidebarEdge() - logo.maxX < 20
+            }
             let items = try toolbarItems(stage)
             #expect(Set(items.keys) == [toggle, logotype, strip, bell], "\(name): \(items.keys)")
             #expect(items[toggle] == first[toggle], "\(name)")
             #expect(items[bell] == first[bell], "\(name)")
             #expect(stage.window.titlebarSeparatorStyle == .automatic)
-            let sidebar = workbench.view.convert(NSPoint(x: workbench.sidebarWidth, y: 0), to: nil).x
+            let sidebar = sidebarEdge()
             let logo = try #require(items[logotype])
             #expect(logo.size == first[logotype]?.size && logo.midY == first[logotype]?.midY, "\(name): \(logo)")
             #expect(logo.maxX < sidebar && sidebar - logo.maxX < 20, "\(name): logotype at \(logo), sidebar \(sidebar)")

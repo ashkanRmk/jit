@@ -354,23 +354,15 @@ struct BlameChrome: View {
                     .foregroundStyle(.token(.statusDanger))
                     .lineLimit(2)
             }
-            Menu {
+            GlassMenu("Blame options") {
                 Toggle("Ignore Whitespace (-w)", isOn: $model.ignoreWhitespace)
                 Toggle("Detect Moved Lines (-M)", isOn: $model.detectMoves)
-            } label: {
-                Image(systemName: "ellipsis").zoomedLabel()
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .secondaryGlassButton()
-            .fixedSize()
             .help("Blame Options (blame.ignoreRevsFile is applied when configured)")
-            .accessibilityLabel("Blame options")
-            .zoomedControl()
             Button {
                 model.close()
             } label: {
-                Image(systemName: "xmark")
+                ButtonSymbol("xmark")
             }
             .secondaryGlassButton()
             .help("Close Blame (Esc)")

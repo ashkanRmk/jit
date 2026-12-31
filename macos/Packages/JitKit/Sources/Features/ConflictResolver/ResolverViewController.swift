@@ -441,7 +441,7 @@ struct ResolverHeader: View {
                     Button {
                         model.controller.closeResolver()
                     } label: {
-                        Image(systemName: "xmark")
+                        ButtonSymbol("xmark")
                     }
                     .secondaryGlassButton()
                     .help("Close the resolver (Esc). Nothing is marked resolved.")
