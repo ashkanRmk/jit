@@ -48,6 +48,18 @@ import Testing
             return try #require(controller.activeWorkbench)
         }
 
+        /// Whether the main thread has nothing left to do. A view that is laid out over and over keeps it busy all the
+        /// time and looks the same in every picture.
+        func comesToRest() async -> Bool {
+            func used() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
+            for _ in 0..<20 {
+                let (start, before) = (Date(), used())
+                await ClosedTabDeallocatesTests.spin(50)
+                if used() - before < Date().timeIntervalSince(start) / 2 { return true }
+            }
+            return false
+        }
+
         /// Checks the window, its sheets and its popovers at every zoom level, changing the zoom live.
         func audit(
             _ screen: String, levels: [PreferencesStore.ZoomLevel] = PreferencesStore.ZoomLevel.allCases,
@@ -63,6 +75,7 @@ import Testing
                 SharpnessAudit.scrollABit(in: window)
                 window.layoutIfNeeded()
                 await ClosedTabDeallocatesTests.spin(200)  // `ScrollPixelAligner.delay`
+                #expect(await comesToRest(), "\(screen)-\(Int(level.factor * 100)): laid out without end")
                 let windows = [window] + window.sheets + (window.childWindows ?? [])
                 for (index, shown) in windows.enumerated() where index == 0 || shown.isVisible {
                     var (soft, drawn) = SharpnessAudit.softLayers(in: shown)
@@ -130,6 +143,24 @@ import Testing
         await stage.audit("graph-tree", levels: [.percent125])
         workbench.operations.showReflog()
         await stage.audit("reflog")
+    }
+
+    /// Moving a view onto the pixel grid must not change the place it is moved from. The system gave the centered switch
+    /// of the file list one pixel more width on the grid than off it, so at 125 % it was moved back and forth forever.
+    @Test(arguments: [510.4, 512.5, 514.3]) func theInspectorComesToRest(at width: Double) async throws {
+        let sandbox = try GitSandbox()
+        let repo = try await Self.repository(sandbox)
+        for level in PreferencesStore.ZoomLevel.allCases {
+            let stage = try Stage(sandbox, size: NSSize(width: 1180, height: 760))
+            defer { stage.controller.close() }
+            stage.model.preferences.zoomLevel = level
+            stage.model.layout.sidebarWidth = 248
+            stage.model.layout.inspectorWidth = width
+            let workbench = try await stage.open(repo)
+            await Self.settled { !workbench.inspectorModel.files.isEmpty }
+            await ClosedTabDeallocatesTests.spin(200)
+            #expect(await stage.comesToRest(), "\(level) is laid out without end")
+        }
     }
 
     /// Aligning a list must end: a list at its very end, or one that is put back, is not aligned over and over.

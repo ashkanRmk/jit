@@ -264,6 +264,12 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
 - **A list blurred while Jit was busy in the background** (also on macOS 27). The aligner waited in a sleeping task,
   which wakes on the pool of threads all background work shares. With every thread taken it came after 1.3 s instead of
   0.1 s, and until then the list stayed as the scroll had left it. The main run loop makes the delayed call now.
+- **The main thread never came to rest at 125 %** in a window of 1180 × 760 with a wide inspector, on both kinds of
+  displays: 60–99 % of a processor, with nothing to see. The system rounds the size of a segmented control to the
+  pixels it is on, so the centered "Path / Tree" switch was one pixel wider on the grid than off it, and moving it onto
+  the grid moved it off again. It takes its size from its cell now, which does not depend on the place, and no view is
+  moved back and forth between the same two places more than a few times in a row. The sharpness check could not
+  see this; it now also checks that every screen comes to rest at every zoom level.
 - **CI runs that failed now and then** with lists 0.43, 0.13 or 0.03 px off. That is what the check's own scroll of
   7.3 pt leaves at 90, 125 and 110 %: these lists were not aligned yet, and 0.03 px was no rounding error. The main
   thread was held up for as long as 0.9 s at a time there, and the aligner needed it twice; it needs it once now. A

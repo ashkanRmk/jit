@@ -90,6 +90,7 @@ private struct ZoomFontModifier: ViewModifier {
     /// Counts up to have the position reported again.
     @State private var checks = 0
     @State private var renewal = FieldRenewal()
+    @State private var swing = PixelSwing()
 
     private struct Position: Equatable {
         let offset: CGSize
@@ -127,6 +128,7 @@ private struct ZoomFontModifier: ViewModifier {
                     renewal.renew(size: size, field: field, font: zoomedFont, zoom: zoom, in: fonts)
                 } else { false }
             guard isRenewed || position.offset != pixelOffset else { return }
+            guard isRenewed || !swing.isEndless(from: pixelOffset, to: position.offset) else { return }
             pixelOffset = position.offset
             // A zoom change moves a view several times in one frame, and SwiftUI drops the third report: the label kept
             // the offset of a place it had already left. So it looks once more when the frame is done.
@@ -141,6 +143,29 @@ private struct ZoomFontModifier: ViewModifier {
     }
 
     private var zoomedFont: NSFont { font.scaled(by: zoom).resolve(in: fonts).ctFont as NSFont }
+}
+
+/// Notices that a view is moved back and forth between the same two places.
+///
+/// A system control may have another size on the pixel grid than off it. Where the size decides the place, moving the
+/// control onto the grid moves it off again, and the main thread would never be done. Half a pixel is not worth that.
+struct PixelSwing {
+    private static let limit = 6
+    /// Moves further apart have a reason of their own: someone opens and closes a panel.
+    private static let pause: TimeInterval = 0.1
+
+    private var previous: CGSize?
+    private var time: TimeInterval = 0
+    private var count = 0
+
+    mutating func isEndless(
+        from offset: CGSize, to next: CGSize, at now: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> Bool {
+        count = next == previous && now - time < Self.pause ? count + 1 : 0
+        previous = offset
+        time = now
+        return count > Self.limit
+    }
 }
 
 /// Has a text field measured again when SwiftUI gave it the height of another font.

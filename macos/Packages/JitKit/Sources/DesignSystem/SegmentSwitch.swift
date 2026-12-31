@@ -70,7 +70,9 @@ private struct SegmentedControl: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
-        nsView.intrinsicContentSize
+        // Not `intrinsicContentSize`: the system rounds that to the pixels the control is on, so it changes with the
+        // place. A centered switch was one pixel wider in one place than in the next, and went back and forth.
+        nsView.cell?.cellSize
     }
 }
 
