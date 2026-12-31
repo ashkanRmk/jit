@@ -53,7 +53,7 @@ final class WorkbenchController: NSSplitViewController, SidebarColumnHost {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     var isSidebarCollapsed: Bool { sidebarItem?.isCollapsed ?? true }
-    var sidebarWidth: CGFloat { sidebarItem?.viewController.view.frame.width ?? 0 }
+    var sidebarWidth: CGFloat { sidebarItem.map { splitView.trailingEdge(of: $0.viewController.view) } ?? 0 }
     var openSidebarWidth: CGFloat { isSidebarCollapsed ? 0 : sidebarWidth }
     /// Sidebar collapsed/expanded or resized (the toolbar's tab strip re-measures).
     var onSidebarGeometryChange: (() -> Void)?
@@ -332,9 +332,7 @@ final class WorkbenchController: NSSplitViewController, SidebarColumnHost {
             sidebar: isSidebarCollapsed ? nil : model.layout.sidebarWidth,
             inspector: isInspectorCollapsed ? nil : model.layout.inspectorWidth,
             available: splitView.bounds.width - divider * CGFloat(max(0, open - 1)))
-        if let sidebarItem, !sidebarItem.isCollapsed,
-            abs(sidebarItem.viewController.view.frame.width - widths.sidebar) > 0.5
-        {
+        if !isSidebarCollapsed, abs(sidebarWidth - widths.sidebar) > 0.5 {
             splitView.setPosition(widths.sidebar, ofDividerAt: 0)
         }
         if let inspectorItem, !inspectorItem.isCollapsed,
@@ -360,8 +358,8 @@ final class WorkbenchController: NSSplitViewController, SidebarColumnHost {
         guard !isApplyingWidths, !isAnimatingPanel, !needsWidthRestore, Self.isDividerDrag,
             let divider = notification.userInfo?["NSSplitViewDividerIndex"] as? Int
         else { return }
-        if divider == 0, let sidebarItem, !sidebarItem.isCollapsed {
-            model.layout.sidebarWidth = sidebarItem.viewController.view.frame.width
+        if divider == 0, !isSidebarCollapsed {
+            model.layout.sidebarWidth = sidebarWidth
         } else if divider == 1, let inspectorItem, !inspectorItem.isCollapsed {
             model.layout.inspectorWidth = inspectorItem.viewController.view.frame.width
         } else {

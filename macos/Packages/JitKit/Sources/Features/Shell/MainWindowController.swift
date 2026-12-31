@@ -35,7 +35,12 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
     private static let trailingInset: CGFloat = 28
     private var stripWidth: NSLayoutConstraint?
     private var stripHeight: NSLayoutConstraint?
-    private var isChromeUpdatePending = false
+    private static let measurementsPerChange = 4
+    private var remainingMeasurements = 0
+    private var isMeasurementPending = false
+    private var isMeasuringAgain = false
+    private weak var followedStripParent: NSView?
+    private var stripObservers: [any NSObjectProtocol] = []
     private var observers: [any NSObjectProtocol] = []
     private var palette: CommandPaletteController?
 
@@ -158,8 +163,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         controllers[tab.id] = controller
         container.show(controller)
         updateSidebarSeparator()
-        // Once more after layout: the new tab's sidebar has its width only then.
-        updateChromeWidthAfterLayout()
         updateTitle()
         updateChromeWidth()
     }
@@ -267,6 +270,11 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
     /// that is too wide falls into the toolbar's overflow (the 0.0.3 "tabs gone" bug), while the flexible space
     /// after it takes up what a narrower one leaves, so the trailing items never move.
     func updateChromeWidth() {
+        if !isMeasuringAgain { remainingMeasurements = Self.measurementsPerChange }
+        measureChrome()
+    }
+
+    private func measureChrome() {
         guard let window else { return }
         // The toggle and the logotype stand beside the window controls even without a sidebar.
         var origin = Self.trafficLightsWidth + Self.systemItemWidth + SidebarMetrics.logotypeWidth + Space.s5
@@ -303,18 +311,40 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         if let stripHeight, toolbarHeight > 0, abs(stripHeight.constant - toolbarHeight) > 0.5 {
             stripHeight.constant = toolbarHeight
         }
-        if !isSettled { updateChromeWidthAfterLayout() }
+        followStrip()
+        if !isSettled { measureChromeAgain() }
     }
 
-    /// Once per change from outside: a second look never asks for a third.
-    private func updateChromeWidthAfterLayout() {
-        guard !isChromeUpdatePending else { return }
-        isChromeUpdatePending = true
+    /// After the toolbar's own layout, which ignores a width that changes meanwhile. A few times per change from
+    /// outside at most, so that a strip whose place depends on its width cannot go on forever.
+    private func measureChromeAgain() {
+        guard !isMeasurementPending, remainingMeasurements > 0 else { return }
+        isMeasurementPending = true
+        remainingMeasurements -= 1
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            isMeasuringAgain = true
             window?.layoutIfNeeded()
-            updateChromeWidth()
-            isChromeUpdatePending = false
+            isMeasurementPending = false
+            measureChrome()
+            isMeasuringAgain = false
+        }
+    }
+
+    /// Notices when the toolbar moves the strip: one of the views around it has another frame then.
+    private func followStrip() {
+        guard stripView?.superview !== followedStripParent else { return }
+        stripObservers.forEach(NotificationCenter.default.removeObserver)
+        stripObservers = []
+        followedStripParent = stripView?.superview
+        var ancestor = stripView?.superview
+        while let view = ancestor, view !== window?.contentView?.superview {
+            view.postsFrameChangedNotifications = true
+            stripObservers.append(
+                NotificationCenter.default.addObserver(
+                    forName: NSView.frameDidChangeNotification, object: view, queue: nil
+                ) { [weak self] _ in MainActor.assumeIsolated { self?.measureChromeAgain() } })
+            ancestor = view.superview
         }
     }
 

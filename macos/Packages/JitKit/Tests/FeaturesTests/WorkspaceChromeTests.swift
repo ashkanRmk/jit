@@ -17,6 +17,8 @@ import Testing
         var inspector = NSRect.zero
         var branchHeader = NSRect.zero
         var panes = NSRect.zero
+        /// macOS 26 floats the sidebar 8 points inside its column; macOS 27 does not.
+        var sidebarInset: CGFloat = 0
         var toolbarBottom: CGFloat = 0
 
         @MainActor init(_ stage: SharpnessTests.Stage, _ workbench: WorkbenchController) throws {
@@ -32,6 +34,7 @@ import Testing
             inspector = rect(try host(CommitInspectorView.self, in: workbench.view))
             branchHeader = rect(try host(SidebarBranchHeader.self, in: workbench.view))
             panes = workbench.splitViewItems.map { rect($0.viewController.view) }.reduce(NSRect.null) { $0.union($1) }
+            sidebarInset = rect(workbench.splitViewItems[0].viewController.view).minX
             toolbarBottom = height - stage.window.contentLayoutRect.maxY
         }
 
@@ -79,23 +82,30 @@ import Testing
         stage.window.layoutIfNeeded()
     }
 
-    @Test func panesFillTheWindowBelowTheToolbarAtEveryZoom() async throws {
-        let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: 920))
+    /// The lower window is too low for the workspace at a high zoom, which then scrolls.
+    @Test(arguments: [920, 674])
+    func panesFillTheWindowBelowTheToolbarAtEveryZoom(height: CGFloat) async throws {
+        let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: height))
         defer { stage.controller.close() }
         for level in Self.upAndDown {
             await zoom(stage, to: level)
             let shown = try Geometry(stage, workbench)
             let name = "\(Int(level.factor * 100)) %"
+            let inset = shown.sidebarInset
+            #expect(inset < 8.6 * level.factor, "\(name): the sidebar starts at \(inset)")
             #expect(abs(shown.actionBar.minY - shown.toolbarBottom) < 0.6, "\(name): action bar at \(shown.actionBar)")
             #expect(abs(shown.inspector.minY - shown.toolbarBottom) < 0.6, "\(name): inspector at \(shown.inspector)")
             #expect(
-                abs(shown.branchHeader.minY - shown.toolbarBottom - Space.s3 * level.factor) < 1.1,
+                abs(shown.branchHeader.minY - shown.toolbarBottom - inset - Space.s3 * level.factor) < 1.1,
                 "\(name): sidebar content at \(shown.branchHeader)")
+            let window = stage.window.frame.size
+            let isScrolled = stage.viewport.hasVerticalScroller
+            #expect(isScrolled == (shown.panes.maxY > window.height + 0.6), "\(name)")
+            let edge = window.width - (isScrolled ? stage.viewport.verticalScroller?.frame.width ?? 0 : 0)
             #expect(
-                abs(shown.panes.minX) < 0.6 && abs(shown.panes.minY - shown.toolbarBottom) < 0.6
-                    && abs(shown.panes.maxX - stage.window.frame.width) < 0.6
-                    && abs(shown.panes.maxY - stage.window.frame.height) < 0.6,
-                "\(name): the panes cover \(shown.panes) of \(stage.window.frame.size)")
+                abs(shown.panes.minX - inset) < 0.6 && abs(shown.panes.minY - shown.toolbarBottom) < 0.6
+                    && abs(shown.panes.maxX - edge) < 0.6 && shown.panes.maxY > window.height - 0.6,
+                "\(name): the panes cover \(shown.panes) of \(window)")
         }
     }
 
@@ -248,8 +258,7 @@ import Testing
         let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1300, height: 900))
         defer { stage.controller.close() }
         func widths() -> [CGFloat] {
-            [workbench.splitViewItems.first, workbench.splitViewItems.last]
-                .compactMap { $0?.viewController.view.frame.width }
+            [workbench.sidebarWidth, workbench.splitViewItems.last?.viewController.view.frame.width ?? 0]
         }
         func expectChosen(_ when: String) {
             let shown = widths()
