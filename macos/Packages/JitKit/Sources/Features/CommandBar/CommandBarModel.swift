@@ -19,21 +19,26 @@ enum CommandBarGroup: String, CaseIterable, Sendable {
 /// Which groups show, whether they carry labels, and what moved into the overflow menu.
 struct CommandBarLayout: Equatable, Sendable {
     var showsLabels: Bool
+    /// The items stand closer together, so their labels still fit.
+    var isTight = false
     var visible: [CommandBarGroup]
     var overflow: [CommandBarGroup]
 
     /// Widths of one group with and without its text label.
     struct GroupWidth: Sendable {
         var labelled: CGFloat
+        /// With its label and tight spacing; as wide as `labelled` where that is not given.
+        var tight: CGFloat?
         var iconOnly: CGFloat
     }
 
-    /// Labels drop first; then whole groups move into the overflow menu in `CommandBarGroup.overflowOrder`.
+    /// Items move closer together first, then labels drop, then whole groups move into the overflow menu in
+    /// `CommandBarGroup.overflowOrder`.
     /// - Parameters:
     ///   - available: the bar's width.
     ///   - groups: the groups present right now, in display order (e.g. `changes` is absent when clean).
     ///   - widths: measured widths per group; a missing entry counts as zero.
-    ///   - spacing: gap between groups.
+    ///   - spacing: gap between groups; `tightSpacing` once the items move together.
     ///   - overflowButton: width the `⋯` menu adds once anything overflows.
     ///   - labelsAllowed: View ▸ Command Bar ▸ Show Labels.
     static func make(
@@ -41,6 +46,7 @@ struct CommandBarLayout: Equatable, Sendable {
         groups: [CommandBarGroup],
         widths: [CommandBarGroup: GroupWidth],
         spacing: CGFloat,
+        tightSpacing: CGFloat? = nil,
         overflowButton: CGFloat,
         labelsAllowed: Bool
     ) -> CommandBarLayout {
@@ -57,6 +63,13 @@ struct CommandBarLayout: Equatable, Sendable {
 
         if labelsAllowed, total(groups, labels: true, overflowing: false) <= available {
             return CommandBarLayout(showsLabels: true, visible: groups, overflow: [])
+        }
+        if labelsAllowed, let tightSpacing {
+            let gaps = tightSpacing * CGFloat(max(groups.count - 1, 0))
+            let tight = groups.reduce(gaps) { $0 + (widths[$1].map { $0.tight ?? $0.labelled } ?? 0) }
+            if tight <= available {
+                return CommandBarLayout(showsLabels: true, isTight: true, visible: groups, overflow: [])
+            }
         }
         var visible = groups
         var overflow: [CommandBarGroup] = []

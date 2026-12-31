@@ -55,7 +55,7 @@ struct NewTabView: View {
         // The profile and Settings sit where the sidebar has them in a repository tab.
         .overlay(alignment: .bottomLeading) {
             SidebarFooter(store: model.profiles)
-                .frame(width: PanelMetrics.sidebarDefault)
+                .frame(width: model.layout.sidebarWidth)
         }
         .task { await model.recents.refreshMissing() }
     }

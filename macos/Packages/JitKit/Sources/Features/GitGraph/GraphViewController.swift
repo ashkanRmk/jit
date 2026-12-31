@@ -233,6 +233,14 @@ final class GraphViewController: NSViewController {
             ) {
                 [weak self] _ in MainActor.assumeIsolated { self?.visibleRangeChanged() }
             })
+        // A scroll bar that takes room comes and goes with the number of rows, which lays out nothing else.
+        scrollView.contentView.postsFrameChangedNotifications = true
+        observers.append(
+            center.addObserver(
+                forName: NSView.frameDidChangeNotification, object: scrollView.contentView, queue: .main
+            ) {
+                [weak self] _ in MainActor.assumeIsolated { self?.availableWidthChanged() }
+            })
         observers.append(
             center.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: scrollView, queue: .main)
             {
@@ -267,13 +275,32 @@ final class GraphViewController: NSViewController {
         super.viewDidLayout()
         // Rows start below the floating bar and scroll under it.
         let barHeight = barHost?.fittingSize.height ?? 0
-        let top = view.safeAreaInsets.top + barHeight
-        if abs(scrollView.contentInsets.top - top) > 0.5 {
-            scrollView.automaticallyAdjustsContentInsets = false
-            scrollView.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+        let top = view.pixelAligned(view.safeAreaInsets.top + barHeight)
+        if abs(scrollView.contentInsets.top - top) > 0.01 {
+            keepingTheTop {
+                scrollView.automaticallyAdjustsContentInsets = false
+                scrollView.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+            }
         }
         updateGraphColumnWidth()
         fitSubjectColumn()
+    }
+
+    /// A list that shows its first row still does so after `change` of the room above it.
+    private func keepingTheTop(_ change: () -> Void) {
+        let clip = scrollView.contentView
+        let wasAtTop = clip.bounds.minY + clip.contentInsets.top < 1.5
+        change()
+        scrollView.tile()
+        guard wasAtTop, clip.bounds.minY != -clip.contentInsets.top else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -clip.contentInsets.top))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private var fittedWidth: CGFloat = 0
+
+    private func availableWidthChanged() {
+        if abs(scrollView.contentView.bounds.width - fittedWidth) > 0.5 { fitSubjectColumn() }
     }
 
     /// The message column takes whatever the others leave. In narrow layouts the
@@ -285,18 +312,30 @@ final class GraphViewController: NSViewController {
         defer { isFittingColumns = false }
         let available = scrollView.contentView.bounds.width
         guard available > 0 else { return }
+        fittedWidth = available
         var fixed: [GraphColumnLayout.Column: CGFloat] = [:]
         if let graph = tableView.tableColumn(withIdentifier: Self.columnGraph) { fixed[.graph] = graph.width }
         let fitted = columns.fitted(available: available, fixed: fixed)
         var changed = false
+        let pixel = 1 / tableView.devicePixelsPerPoint
+        // Whole device pixels, or the table rounds them itself. One pixel stays free: the scroll view measures its room
+        // in points, and any fraction too much brings up a second scroll bar.
+        var rest = available - pixel
+        func set(_ column: NSTableColumn, _ width: CGFloat) {
+            guard abs(column.width - width) > 0.01 else { return }
+            column.width = width
+            changed = true
+        }
         for column in tableView.tableColumns {
             guard let kind = GraphColumnLayout.Column(rawValue: column.identifier.rawValue) else { continue }
             let hidden = columns.hidden.contains(kind) || fitted.autoHidden.contains(kind)
             if column.isHidden != hidden { column.isHidden = hidden; changed = true }
-            if kind != .graph, let width = fitted.widths[kind], abs(column.width - width) > 0.5 {
-                column.width = width
-                changed = true
-            }
+            guard kind != .subject, !hidden else { continue }
+            if kind != .graph, let width = fitted.widths[kind] { set(column, tableView.pixelAligned(width)) }
+            rest -= column.width
+        }
+        if let subject = tableView.tableColumn(withIdentifier: Self.columnSubject) {
+            set(subject, max(GraphColumnLayout.Column.subject.minWidth, (rest / pixel + 0.01).rounded(.down) * pixel))
         }
         if changed { invalidateCellDrawing() }
     }
@@ -316,8 +355,7 @@ final class GraphViewController: NSViewController {
         if let header = tableView.headerView, headerHeight > 0 {
             let aligned = tableView.pixelAligned(headerHeight)
             if header.frame.height != aligned {
-                header.setFrameSize(NSSize(width: header.frame.width, height: aligned))
-                tableView.enclosingScrollView?.tile()
+                keepingTheTop { header.setFrameSize(NSSize(width: header.frame.width, height: aligned)) }
             }
         }
     }
@@ -348,7 +386,7 @@ final class GraphViewController: NSViewController {
         tableView.allowsColumnReordering = true
         tableView.allowsColumnResizing = true
         tableView.allowsColumnSelection = false
-        let header = NSTableHeaderView()
+        let header = GraphHeaderView()
         columnsMenu.delegate = self
         header.menu = columnsMenu
         headerHeight = header.frame.height
@@ -356,7 +394,7 @@ final class GraphViewController: NSViewController {
         applyRowHeight()
         for kind in columns.order {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(kind.rawValue))
-            column.title = kind.title
+            column.headerCell = GraphHeaderCell(textCell: kind.title)
             column.width = columns.width(kind)
             column.minWidth = kind.minWidth
             column.resizingMask = .userResizingMask
@@ -572,10 +610,10 @@ final class GraphViewController: NSViewController {
         let width: CGFloat
         if let chosen = columns.widths[.graph], !isFlat {
             // Keep stash nodes visible in a graph column that was narrowed before a stash lane appeared.
-            width = max(chosen, automaticWidth(lanes: stashLanes)).rounded()
+            width = tableView.pixelAligned(max(chosen, automaticWidth(lanes: stashLanes)))
         } else {
             let lanes = wantsWIP ? max(maxLanes, Int(wipLane) + 1) : maxLanes
-            width = automaticWidth(lanes: isFlat ? 1 : lanes).rounded()
+            width = tableView.pixelAligned(automaticWidth(lanes: isFlat ? 1 : lanes))
         }
         if abs(column.width - width) > 0.5 {
             let wasFitting = isFittingColumns
@@ -793,7 +831,7 @@ final class GraphViewController: NSViewController {
         for row in range {
             let rowView = tableView.rowView(atRow: row, makeIfNecessary: false) as? GraphRowView
             rowView?.isSearchMatch = isMatch(row)
-            rowView?.timeTag = timeTag(forRow: row)
+            rowView?.setTimeTag(timeTag(forRow: row), isFirstRow: row == 0)
         }
     }
 
@@ -1405,7 +1443,7 @@ extension GraphViewController: NSTableViewDataSource, NSTableViewDelegate {
         view.identifier = GraphTableView.rowIdentifier
         view.resetHover()
         view.isSearchMatch = isMatch(row)
-        view.timeTag = timeTag(forRow: row)
+        view.setTimeTag(timeTag(forRow: row), isFirstRow: row == 0)
         // VoiceOver reads the row as one element (design §3.8); the lane drawing is decorative.
         switch displayRow(row) {
         case .commit(let index): view.setAccessibilityLabel(cache.display(index)?.accessibilityLabel)
@@ -1589,8 +1627,9 @@ extension GraphViewController: NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func tableViewColumnDidResize(_ notification: Notification) {
+        // The table also resizes its columns by itself: it rounds them to device pixels when the zoom changes.
         guard let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
-            !isFittingColumns
+            !isFittingColumns, tableView.isUserResizingColumn
         else { return }
         userResized(
             column, oldWidth: (notification.userInfo?["NSOldWidth"] as? NSNumber).map { CGFloat($0.doubleValue) })
@@ -1849,8 +1888,36 @@ final class GraphTableView: NSTableView, @MainActor NSAccessibilityCustomRotorIt
     private var resizingColumn: NSTableColumn?
     private var resizeStart: (x: CGFloat, width: CGFloat)?
 
-    func boundary(at point: NSPoint) -> NSTableColumn? {
-        tableColumns.filter { !$0.isHidden }.dropLast().first { column in
+    /// The user is dragging a column's edge, between the rows or in the header.
+    var isUserResizingColumn: Bool { resizingColumn != nil }
+
+    /// Starts dragging the column edge under the mouse, if there is one.
+    func beginResizing(with event: NSEvent, columns: [NSTableColumn]? = nil) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let column = boundary(at: point, of: columns) else { return false }
+        resizingColumn = column
+        resizeStart = (point.x, column.width)
+        return true
+    }
+
+    func continueResizing(with event: NSEvent) -> Bool {
+        guard let column = resizingColumn, let start = resizeStart else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        column.width = max(column.minWidth, start.width + point.x - start.x)
+        return true
+    }
+
+    func endResizing() -> Bool {
+        guard resizingColumn != nil else { return false }
+        resizingColumn = nil
+        resizeStart = nil
+        window?.invalidateCursorRects(for: self)
+        return true
+    }
+
+    /// The column whose trailing edge is at `point`. The last one's edge is the list's own, unless asked for.
+    func boundary(at point: NSPoint, of columns: [NSTableColumn]? = nil) -> NSTableColumn? {
+        (columns ?? tableColumns.filter { !$0.isHidden }.dropLast()).first { column in
             let index = self.column(withIdentifier: column.identifier)
             return abs(rect(ofColumn: index).maxX - point.x) <= 4
         }
@@ -1867,34 +1934,18 @@ final class GraphTableView: NSTableView, @MainActor NSAccessibilityCustomRotorIt
     }
 
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard controller?.session.isBusy != true else { return }
-        if let column = boundary(at: point) {
-            resizingColumn = column
-            resizeStart = (point.x, column.width)
-            return
-        }
-        controller?.clickedRef(row: row(at: point), doubleClick: event.clickCount == 2)
+        guard controller?.session.isBusy != true, !beginResizing(with: event) else { return }
+        controller?.clickedRef(
+            row: row(at: convert(event.locationInWindow, from: nil)), doubleClick: event.clickCount == 2)
         super.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let column = resizingColumn, let start = resizeStart else {
-            super.mouseDragged(with: event)
-            return
-        }
-        let point = convert(event.locationInWindow, from: nil)
-        column.width = max(column.minWidth, start.width + point.x - start.x)
+        if !continueResizing(with: event) { super.mouseDragged(with: event) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        if resizingColumn != nil {
-            resizingColumn = nil
-            resizeStart = nil
-            window?.invalidateCursorRects(for: self)
-        } else {
-            super.mouseUp(with: event)
-        }
+        if !endResizing() { super.mouseUp(with: event) }
     }
 
     override func updateTrackingAreas() {

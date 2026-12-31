@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// Window chrome metrics (Phase 1 shell, design §3.1).
+/// The tab strip's sizes (design §3.1). Tabs take the toolbar's whole height and touch each other.
 public enum TabMetrics {
     public static let minWidth: CGFloat = 132
     public static let maxWidth: CGFloat = 232
-    public static let height: CGFloat = 28
-    public static let spacing: CGFloat = Space.s2
+    /// The unified toolbar's height; the strip follows the real one where it differs.
+    public static let height: CGFloat = 52
+    public static let spacing: CGFloat = 0
     public static let statusDot: CGFloat = 6
-    public static let closeButton: CGFloat = 16
-    public static let newTabButton: CGFloat = 28
-    public static let horizontalPadding: CGFloat = Space.s4
-    /// A tab's outline: a rounded rectangle (0.0.3; tabs were capsules before).
-    public static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.md, style: .continuous) }
+    public static let newTabButton: CGFloat = 40
+    public static let horizontalPadding: CGFloat = Space.s5
+    /// The accent line along the selected tab's bottom edge.
+    public static let selectionLine: CGFloat = 2
 }
 
 /// Profile capsule metrics (design §3.1).
@@ -78,83 +78,86 @@ extension ProfileColor {
     }
 }
 
-// MARK: - Glass tab strip
+// MARK: - Tabs
 
-/// The one glass container of the tab strip: every tab capsule lives in it, so the strip reads as one
-/// glass surface and selection can morph between tabs. Nothing inside a tab is glass (no nesting).
-public struct GlassTabStrip<Content: View>: View {
-    let content: Content
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    public init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    public var body: some View {
-        if reduceTransparency {
-            HStack(spacing: TabMetrics.spacing) { content }
-        } else {
-            GlassEffectContainer(spacing: TabMetrics.spacing) {
-                HStack(spacing: TabMetrics.spacing) { content }
-            }
-        }
-    }
-}
-
-/// A tab capsule in the glass strip. The selected tab carries the `accent.tint` selection tint; the
-/// `glassEffectID` lets the glass morph when selection or order changes (only on user action).
-/// With Reduce Transparency, tabs become opaque `surface.chromeOpaque` capsules.
-public struct GlassTab<ID: Hashable & Sendable>: ViewModifier {
+/// A tab's surface: flat and as high as the toolbar, divided from the next tab by a hairline. The selected tab
+/// has an accent wash and an accent line at its bottom edge. The toolbar below is the only glass.
+public struct TabSurface: ViewModifier {
     let isSelected: Bool
     let isHovered: Bool
-    let id: ID
-    let namespace: Namespace.ID
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.jitOpaqueChrome) private var forcedOpaque
+    let isLifted: Bool
 
     public func body(content: Content) -> some View {
-        if reduceTransparency || GlassPolicy.opaqueChrome || forcedOpaque {
-            content
-                .background(
-                    isSelected ? ColorToken.accentMuted.color : ColorToken.surfaceChromeOpaque.color,
-                    in: TabMetrics.shape
-                )
-                .overlay(
-                    TabMetrics.shape.strokeBorder(
-                        isSelected ? Selection.edge : ColorToken.borderStrong.color,
-                        lineWidth: isSelected ? Border.emphasis : Border.hairline))
-        } else {
-            content
-                .glassEffect(glass, in: TabMetrics.shape)
-                .glassEffectID(id, in: namespace)
-                .overlay {
-                    // Increase Contrast: an explicit edge on the selected capsule.
-                    if contrast == .increased, isSelected {
-                        TabMetrics.shape.strokeBorder(Selection.edge, lineWidth: Border.emphasis)
-                    }
-                }
-        }
+        content
+            .background {
+                // A tab that is being dragged covers the ones it passes.
+                if isLifted { ColorToken.surfaceChromeOpaque.color }
+                if isSelected { ColorToken.accentMuted.color } else if isHovered { ColorToken.stateHover.color }
+            }
+            .overlay(alignment: .trailing) { divider }
+            .overlay(alignment: .leading) { if isLifted { divider } }
+            .overlay(alignment: .bottom) {
+                if isSelected { ColorToken.accentBase.color.frame(height: TabMetrics.selectionLine) }
+            }
     }
 
-    private var glass: Glass {
-        if isSelected {
-            return .regular.tint(ColorToken.accentTint.color.opacity(GlassTint.selectedOpacity)).interactive()
-        }
-        return isHovered ? .regular.interactive() : .regular
-    }
-}
-
-/// Tint strengths for glass (glass tint policy, docs/design-system.md).
-public enum GlassTint {
-    /// Selected tab: a subtle `accent.tint`.
-    public static let selectedOpacity: Double = 0.38
+    private var divider: some View { Hairline(.vertical, color: ColorToken.borderStrong.color) }
 }
 
 extension View {
-    public func glassTab<ID: Hashable & Sendable>(
-        isSelected: Bool, isHovered: Bool, id: ID, in namespace: Namespace.ID
-    ) -> some View {
-        modifier(GlassTab(isSelected: isSelected, isHovered: isHovered, id: id, namespace: namespace))
+    public func tabSurface(isSelected: Bool, isHovered: Bool, isLifted: Bool = false) -> some View {
+        modifier(TabSurface(isSelected: isSelected, isHovered: isHovered, isLifted: isLifted))
+    }
+}
+
+// MARK: - Close button
+
+/// The ✕ that closes a tab, a panel, a chip or a message. Under the pointer it gets a wash and a stronger
+/// glyph, so it is clear what a click hits. The whole box takes clicks.
+public struct CloseButton: View {
+    public enum Size {
+        /// Inside a tab or a chip.
+        case small
+        /// In the corner of a panel or a message.
+        case regular
+
+        var box: CGFloat { self == .small ? 20 : 24 }
+        var glyph: CGFloat { self == .small ? 9 : 12 }
+    }
+
+    let label: String
+    let help: String?
+    let size: Size
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// - Parameters:
+    ///   - label: what VoiceOver reads, such as "Close diff".
+    ///   - help: the tooltip; the label when there is none.
+    public init(_ label: String, help: String? = nil, size: Size = .regular, action: @escaping () -> Void) {
+        self.label = label
+        self.help = help
+        self.size = size
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .symbolSize(size.glyph, weight: .semibold)
+                .foregroundStyle(.token(isHovered ? .textPrimary : .textSecondary))
+                .frame(width: size.box, height: size.box)
+                .background(
+                    isHovered ? ColorToken.statePressed.color : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : MotionToken.hover.animation, value: isHovered)
+        .help(help ?? label)
+        .accessibilityLabel(label)
     }
 }

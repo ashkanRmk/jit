@@ -64,19 +64,13 @@ public struct DiagnosticsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(model.steps.enumerated()), id: \.element.id) { index, step in
                     if index > 0 {
-                        Rectangle()
-                            .fill(ColorToken.borderSubtle.color)
-                            .frame(height: Border.hairline)
-                            .accessibilityHidden(true)
+                        Hairline()
                     }
                     DiagnosticStepRow(step: step)
                 }
             }
             .background(ColorToken.surfaceRaised.color, in: RoundedRectangle(cornerRadius: Radius.md))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.md)
-                    .strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline)
-            )
+            .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.md))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Connection test steps")
             HStack(spacing: Space.s4) {

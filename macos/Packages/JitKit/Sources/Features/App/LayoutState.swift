@@ -43,6 +43,24 @@ public final class LayoutState {
         SessionState.Layout(sidebarWidth: Double(sidebarWidth), inspectorWidth: Double(inspectorWidth))
     }
 
+    /// The widths the open panels get in a workbench `available` points wide: the chosen ones, or less where the
+    /// main pane would fall below its minimum. The inspector gives way first. `nil`: that panel is closed.
+    static func fitted(sidebar: CGFloat?, inspector: CGFloat?, available: CGFloat) -> (
+        sidebar: CGFloat, inspector: CGFloat
+    ) {
+        var sidebar = sidebar ?? 0
+        var inspector = inspector ?? 0
+        var missing = max(0, sidebar + inspector + PanelMetrics.mainMin - available)
+        func shrink(_ width: inout CGFloat, to minimum: CGFloat) {
+            let taken = min(missing, max(0, width - minimum))
+            width -= taken
+            missing -= taken
+        }
+        shrink(&inspector, to: PanelMetrics.inspectorMin)
+        shrink(&sidebar, to: PanelMetrics.sidebarMin)
+        return (sidebar, inspector)
+    }
+
     public static func clampSidebar(_ width: CGFloat) -> CGFloat {
         guard width.isFinite else { return PanelMetrics.sidebarDefault }
         return min(PanelMetrics.sidebarMax, max(PanelMetrics.sidebarMin, width))

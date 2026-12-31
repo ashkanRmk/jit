@@ -1056,11 +1056,10 @@ final class GraphRowView: PixelAlignedTableRowView {
     }
     /// The age of this row and the ones below it ("7 hours ago"), shown where it changes: a small tag at the
     /// row's trailing end under a hairline across its top edge.
-    var timeTag: String? {
-        didSet {
-            guard oldValue != timeTag else { return }
-            tagView.text = timeTag
-        }
+    func setTimeTag(_ text: String?, isFirstRow: Bool) {
+        // The first row starts under the header, which ends with a hairline of its own.
+        tagView.hasLine = !isFirstRow
+        if tagView.text != text { tagView.text = text }
     }
     private let hoverLayer = CALayer()
     private let tagView = TimeTagView()
@@ -1147,6 +1146,10 @@ final class TimeTagView: NSView {
         }
     }
 
+    var hasLine = true {
+        didSet { if oldValue != hasLine { needsDisplay = true } }
+    }
+
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
@@ -1169,8 +1172,10 @@ final class TimeTagView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let text else { return }
-        ColorToken.borderSubtle.nsColor.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: pixelAligned(Border.emphasis)).fill()
+        if hasLine {
+            ColorToken.borderSubtle.nsColor.setFill()
+            NSRect(x: 0, y: 0, width: bounds.width, height: pixelAligned(Border.hairline)).fill()
+        }
         // Small and tight: the tag hangs from the row's top edge and must stay clear of the message's text.
         let font = GraphTypography.timeTag
         let attributes: [NSAttributedString.Key: Any] = [

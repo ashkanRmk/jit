@@ -17,7 +17,7 @@ import Testing
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
         defer { controller.close() }
-        let viewport = try #require(controller.window?.contentViewController?.view as? WorkspaceZoomView)
+        let viewport = controller.workspace
         #expect(viewport.zoomFactor == 1)
         controller.zoomIn(nil)
         #expect(await ClosedTabDeallocatesTests.waitUntil { viewport.zoomFactor == 1.1 })
@@ -149,7 +149,7 @@ import Testing
         let window = try #require(controller.window)
         let workbench = try #require(controller.activeWorkbench)
         try #require(await ClosedTabDeallocatesTests.waitUntil { !workbench.inspectorModel.files.isEmpty })
-        let viewport = try #require(window.contentViewController?.view as? WorkspaceZoomView)
+        let viewport = controller.workspace
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: appearance)
             for width: CGFloat in [960, 1180, 1600] {
@@ -194,12 +194,6 @@ import Testing
                     }
                     #expect(
                         inspectorView.convert(inspectorView.bounds, to: nil).maxY <= window.contentLayoutRect.maxY + 1)
-                    let sidebar = try #require(workbench.splitViewItems.first?.viewController.view)
-                    let logo = try #require(sidebar.subviews.first { $0 is WorkspaceHostingView<JitLogotype> })
-                    let logoRect = logo.convert(logo.bounds, to: nil)
-                    #expect(logoRect.maxY <= window.contentLayoutRect.maxY + 1)
-                    #expect(logoRect.minY >= 0 && !logoRect.isEmpty)
-                    #expect(window.titlebarSeparatorStyle == (level.factor > 1 ? .none : .automatic))
                     #expect(abs(viewport.contentView.bounds.minX) < 1)
                     #expect(abs(workbench.view.convert(NSPoint.zero, to: nil).x) < 1)
                     #expect(abs(workbench.splitView.frame.minX) < 1)

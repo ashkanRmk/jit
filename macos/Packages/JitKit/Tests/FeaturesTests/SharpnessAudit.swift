@@ -44,6 +44,35 @@ enum SharpnessAudit {
         return found
     }
 
+    /// What the side panels ask the window server to blend with their glass: vibrant system text, symbols and fields.
+    ///
+    /// Under the workspace zoom that fails at some window sizes: the same label was twice as bright, and a system
+    /// search field black, at 90 % and 110 %. Panels use colors that need no blending.
+    static func blendedLayers(in window: NSWindow) -> [String] {
+        var found: [String] = []
+        func visit(_ layer: CALayer, owner: String) {
+            guard !layer.isHidden, layer.opacity > 0 else { return }
+            let owner = (layer.delegate as? NSView).map { String(describing: type(of: $0)) } ?? owner
+            if let filter = layer.compositingFilter.map({ "\($0)" }),
+                filter.hasPrefix("plus") || filter.hasPrefix("vibrant")
+            {
+                found.append("\(filter) in \(owner.prefix(60)) at \(layer.convert(layer.bounds, to: nil).integral)")
+            }
+            for child in layer.sublayers ?? [] { visit(child, owner: owner) }
+        }
+        func panels(_ controller: NSViewController?) -> [NSView] {
+            guard let controller else { return [] }
+            if let split = controller as? NSSplitViewController {
+                return split.splitViewItems.filter { $0.behavior != .default }.map(\.viewController.view)
+            }
+            return controller.children.flatMap(panels)
+        }
+        for panel in panels(window.contentViewController) where !panel.isHiddenOrHasHiddenAncestor {
+            if let layer = panel.layer { visit(layer, owner: "panel") }
+        }
+        return found
+    }
+
     /// Every layer the window server has to resample, and how many it could look at.
     static func softLayers(in window: NSWindow) -> (soft: [SoftLayer], drawn: Int) {
         guard let root = window.contentView?.superview ?? window.contentView, let layer = root.layer else {

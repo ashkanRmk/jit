@@ -74,7 +74,10 @@ private struct ZoomFontModifier: ViewModifier {
     var isControlLabel = false
     /// A whole system control, not a text: it starts exactly on a pixel.
     var isControl = false
+    /// A text field of one line, whose height is checked (`FieldRenewal`).
+    var isField = false
     @Environment(\.workspaceZoomFactor) private var zoom
+    @Environment(\.fontResolutionContext) private var fonts
     @Environment(\.isInsideZoomFontLayout) private var nested
     @Environment(\.isInZoomedListRow) private var inListRow
     @Environment(\.displayScale) private var displayScale
@@ -84,6 +87,18 @@ private struct ZoomFontModifier: ViewModifier {
     /// zoomed layout most positions fall between pixels, so the text lost up to half a pixel of the width it
     /// had asked for, and one label in seven was truncated with room to spare ("main" became "…").
     @State private var pixelOffset = CGSize.zero
+    /// Counts up to have the position reported again.
+    @State private var checks = 0
+    @State private var renewal = FieldRenewal()
+
+    private struct Position: Equatable {
+        let offset: CGSize
+        /// Only of a field, in points of the screen.
+        let fieldHeight: CGFloat?
+        /// A wrong height is often the one of the last zoom: without this nothing would have changed.
+        let scale: CGFloat
+        let check: Int
+    }
 
     func body(content: Content) -> some View {
         let scale = nested ? 1 : zoom
@@ -91,25 +106,55 @@ private struct ZoomFontModifier: ViewModifier {
         let pixels = displayScale / scale
         ZoomFontLayout(scale: scale, wholePointWidth: isControlLabel, offset: scale == 1 ? .zero : pixelOffset) {
             content
-                .font(font.scaled(by: zoom))
+                .font(font.scaled(by: zoom * renewal.factor(at: zoom)))
                 .environment(\.isInsideZoomFontLayout, true)
                 // The workspace rounds layout to zoomed pixels (`displayScale` × zoom). Inside the inverse
                 // transform one point is one display point again, so text measures against real pixels.
                 .environment(\.displayScale, pixels)
                 .scaleEffect(1 / scale, anchor: .topLeading)
         }
-        .onGeometryChange(for: CGSize.self) { proxy in
-            guard inListRow else {
-                return Self.offsetToPixel(
-                    proxy.frame(in: .global).origin, scale: scale, pixels: pixels, isControl: isControl)
-            }
+        .onGeometryChange(for: Position.self) { [checks, isControl, isField, inListRow] proxy in
+            var origin = proxy.frame(in: inListRow ? .named(ZoomedListRowKey.spaceName) : .global).origin
             // The list zooms its rows from outside, so the row's own points are not zoomed yet.
-            let origin = proxy.frame(in: .named(ZoomedListRowKey.spaceName)).origin
-            return Self.offsetToPixel(
-                CGPoint(x: origin.x * scale, y: origin.y * scale), scale: scale, pixels: pixels, isControl: isControl)
-        } action: {
-            pixelOffset = $0
+            if inListRow { origin = CGPoint(x: origin.x * scale, y: origin.y * scale) }
+            return Position(
+                offset: Self.offsetToPixel(origin, scale: scale, pixels: pixels, isControl: isControl),
+                fieldHeight: isField ? proxy.size.height * scale : nil, scale: scale, check: checks)
+        } action: { position in
+            let isRenewed =
+                position.fieldHeight.map { renewal.renew(height: $0, font: zoomedFont, zoom: zoom) } ?? false
+            guard isRenewed || position.offset != pixelOffset else { return }
+            pixelOffset = position.offset
+            // A zoom change moves a view several times in one frame, and SwiftUI drops the third report: the label kept
+            // the offset of a place it had already left. So it looks once more when the frame is done.
+            Task { @MainActor in checks += 1 }
         }
+    }
+
+    private var zoomedFont: NSFont { font.scaled(by: zoom).resolve(in: fonts).ctFont as NSFont }
+}
+
+/// Has a text field measured again when SwiftUI gave it the height of another font.
+///
+/// SwiftUI remembers the line height of a font under the address of a temporary font object. When the next font lands
+/// at the same address, the field gets the old height without being measured: one zoom step in about seventy
+/// left a filter field at 17 points instead of 23, with its text cut off. The right height is known, and a font whose
+/// size differs by less than anyone can see is measured anew.
+private struct FieldRenewal {
+    /// In practice the first one is right. The limit is for a field that is higher for a reason of its own.
+    private static let limit = 8
+    private var zoom: CGFloat = 1
+    private var count = 0
+
+    func factor(at zoom: CGFloat) -> CGFloat { zoom == self.zoom ? 1 + CGFloat(count) / 4_194_304 : 1 }
+
+    /// - Returns: Whether the field gets a new font, and its height has to be looked at again.
+    @MainActor mutating func renew(height: CGFloat, font: NSFont, zoom: CGFloat) -> Bool {
+        guard abs(height - NSLayoutManager().defaultLineHeight(for: font)) > 0.5 else { return false }
+        if zoom != self.zoom { self = FieldRenewal(zoom: zoom) }
+        guard count < Self.limit else { return false }
+        count += 1
+        return true
     }
 }
 
@@ -151,15 +196,8 @@ private struct ZoomControlLabel: ViewModifier {
 
     func body(content: Content) -> some View {
         content.modifier(
-            ZoomFontModifier(font: font ?? .system(size: Self.pointSize(controlSize)), isControlLabel: true))
-    }
-
-    static func pointSize(_ size: ControlSize) -> CGFloat {
-        switch size {
-        case .mini: NSFont.systemFontSize(for: .mini)
-        case .small: NSFont.systemFontSize(for: .small)
-        default: NSFont.systemFontSize
-        }
+            ZoomFontModifier(
+                font: font ?? .system(size: ZoomedControlSize.pointSize(controlSize)), isControlLabel: true))
     }
 }
 
@@ -169,16 +207,22 @@ private struct ZoomControlLabel: ViewModifier {
 /// those into fractions of a device pixel, and nothing outside the control can move them back. So the control is
 /// taken out of the zoom, and follows it with the system's own means: the nearest control size, and a zoomed font.
 private struct ZoomControl: ViewModifier {
+    var isField = false
     @Environment(\.workspaceZoomFactor) private var zoom
     @Environment(\.font) private var font
     @Environment(\.controlSize) private var controlSize
 
     func body(content: Content) -> some View {
+        let size = ZoomedControlSize.nearest(controlSize, zoom: zoom)
         content
-            .controlSize(ZoomedControlSize.nearest(controlSize, zoom: zoom))
+            .controlSize(size)
+            // The system rounds its small sizes slightly and its large ones fully. The shape stays the one the
+            // control has at 100 %, whatever size the zoom picks.
+            .buttonBorderShape(ZoomedControlSize.shape(controlSize))
             .modifier(
                 ZoomFontModifier(
-                    font: font ?? .system(size: ZoomControlLabel.pointSize(controlSize)), isControl: true))
+                    font: font ?? .system(size: ZoomedControlSize.pointSize(controlSize)), isControl: true,
+                    isField: isField))
     }
 }
 
@@ -193,6 +237,23 @@ public enum ZoomedControlSize {
         guard zoom != 1, let base = heights.first(where: { $0.size == size })?.height else { return size }
         let wanted = base * zoom
         return heights.min { abs($0.height - wanted) < abs($1.height - wanted) }?.size ?? size
+    }
+
+    /// The size of the system's own labels in a control of this size.
+    static func pointSize(_ size: ControlSize) -> CGFloat {
+        switch size {
+        case .mini: NSFont.systemFontSize(for: .mini)
+        case .small: NSFont.systemFontSize(for: .small)
+        default: NSFont.systemFontSize
+        }
+    }
+
+    /// The outline the system gives a control of this size.
+    static func shape(_ size: ControlSize) -> ButtonBorderShape {
+        switch size {
+        case .large, .extraLarge: .capsule
+        default: .roundedRectangle
+        }
     }
 }
 
@@ -235,9 +296,13 @@ extension View {
         buttonStyle(ZoomButtonStyle(base: base))
     }
 
-    /// For a system control in the workspace that draws its own content: a segmented picker, a menu, a text field.
+    /// For a system control in the workspace that draws its own content: a pop-up button, a menu. For a segmented
+    /// picker there is `SegmentSwitch`.
     /// Apply it last, outside the control's own modifiers.
     public func zoomedControl() -> some View { modifier(ZoomControl()) }
+
+    /// The same for a text field of one line.
+    public func zoomedField() -> some View { modifier(ZoomControl(isField: true)) }
 
     /// A checkbox for workspace content.
     public func zoomedCheckbox() -> some View { toggleStyle(ZoomCheckboxStyle()) }

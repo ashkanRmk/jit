@@ -41,7 +41,8 @@ public enum Radius {
 }
 
 public enum Border {
-    /// One device pixel on Retina.
+    /// One device pixel on Retina. Draw it with `Hairline`, `hairlineBorder` or `pixelAligned(Border.hairline)`,
+    /// which make it one pixel everywhere.
     public static let hairline: CGFloat = 0.5
     public static let emphasis: CGFloat = 1
 }
@@ -66,6 +67,8 @@ public enum IconSize {
 public enum PanelMetrics {
     public static let windowMinWidth: CGFloat = 960
     public static let windowMinHeight: CGFloat = 600
+    /// What the smallest window leaves below its toolbar, rounded down.
+    public static let workspaceMinHeight: CGFloat = 540
     public static let sidebarMin: CGFloat = 200
     public static let sidebarDefault: CGFloat = 260
     public static let sidebarMax: CGFloat = 380
@@ -73,6 +76,8 @@ public enum PanelMetrics {
     public static let inspectorDefault: CGFloat = 420
     public static let inspectorMax: CGFloat = 640
     public static let contentColumnMax: CGFloat = 520
+    /// The least the pane between the sidebar and the inspector keeps.
+    public static let mainMin: CGFloat = 360
 }
 
 public enum Density: String, CaseIterable, Sendable {

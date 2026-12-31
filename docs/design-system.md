@@ -14,9 +14,9 @@ Views never hardcode colors, fonts, blurs or glass — enforced by `StylingLintT
 |---|---|
 | Where | Window toolbar and its items, the tab strip, sidebar, floating controls, popovers, menus, sheets, profile switcher, command palette. |
 | Never | Rows/cells (graph, file, diff lines), anything inside scrolling content, cards, text blocks over busy content, behind code. |
-| How | System components first: `.toolbar`, `NavigationSplitView` / `NSSplitViewController` sidebars, `.buttonStyle(.glass)` (`secondaryGlassButton()`), `.buttonStyle(.glassProminent)` + `accent.tint` (`primaryGlassButton()`), popovers, sheets. Custom glass only through `DesignSystem` helpers — `jitGlass(in:interactive:)` and the tab strip's `GlassTabStrip` / `glassTab(isSelected:isHovered:id:in:)` are the only call sites of `glassEffect(_:in:)` — grouped with `GlassControlGroup` / `GlassTabStrip` (`GlassEffectContainer`); `FloatingGlassCapsule` for floating controls; `glassEffectID(_:in:)` for morphs. Content under chrome uses `scrollEdgeEffectStyle(.soft, for: .top)`. |
+| How | System components first: `.toolbar`, `NavigationSplitView` / `NSSplitViewController` sidebars, `.buttonStyle(.glass)` (`secondaryGlassButton()`), `.buttonStyle(.glassProminent)` + `accent.tint` (`primaryGlassButton()`), popovers, sheets. Custom glass only through `DesignSystem` helpers — `jitGlass(in:interactive:)` is the call site of `glassEffect(_:in:)` — grouped with `GlassControlGroup` (`GlassEffectContainer`); `FloatingGlassCapsule` for floating controls; `glassEffectID(_:in:)` for morphs. Content under chrome uses `scrollEdgeEffectStyle(.soft, for: .top)`. |
 | Grouping | Neighbouring custom glass shares one container. No glass in glass. No `NSVisualEffectView` stacks, CIFilter or `.blur` (lint-enforced). |
-| Tint | Untinted by default; `accent.tint` only on the single primary action of a surface and (at 38 %) on the selected tab. Never lane colors on glass. One status exception: the "No Profile" toolbar capsule uses the system prominent toolbar-item style tinted `status.warning`, because it is a state the user must act on before committing. |
+| Tint | Untinted by default; `accent.tint` only on the single primary action of a surface. Never lane colors on glass. One status exception: the "No Profile" toolbar capsule uses the system prominent toolbar-item style tinted `status.warning`, because it is a state the user must act on before committing. |
 | Accessibility | Reduce Transparency: system components go opaque by themselves; `jitGlass` switches to `surface.chromeOpaque` + hairline `border.strong`. Increase Contrast: tokens switch to their high-contrast values. Reduce Motion: glass morphs and rises become opacity-only. |
 | Efficiency | Static when idle; morphs only on user action, ≤ 240 ms. |
 
@@ -171,7 +171,9 @@ picture of the right size that starts between two pixels is spread over both. Us
 | System buttons | `zoomedButton(.bordered)` instead of `buttonStyle(.bordered)`, or the glass button roles |
 | Checkbox, spinner | `zoomedCheckbox()`, `ZoomedSpinner()` |
 | Label of a menu, picker or toggle | `zoomedLabel()` on the label |
-| Segmented picker, menu, text field | `zoomedControl()`, applied last: drawn by the system at its real size |
+| Segmented picker | `SegmentSwitch`: the system's control with a zoomed font (a `Picker`'s labels never exceed 13 pt) |
+| Menu, pop-up button | `zoomedControl()`, applied last, outside `controlSize`: drawn by the system at its real size. With a symbol as its label also `buttonStyle(.plain)`: borderless symbols keep one size |
+| Text field | `zoomedField()`, which also checks the height SwiftUI gives it |
 | Content of a `List` row | `zoomedListRow()` |
 | Content of a sheet or popover | `outsideWorkspaceZoom()` |
 | AppKit labels and images | `PixelAlignedLabel`, `PixelAlignedImageView` (never the image view inside SwiftUI: endless layout) |
@@ -188,7 +190,12 @@ pixels. Add new screens to it.
 - Spacing (`Space`): 2, 4, 6, 8, 12, 16, 20, 24, 32, 40.
 - Radii (`Radius`, continuous): xs 4, sm 6, md 10 (cards), lg 14; nested shapes use
   `Radius.concentric(outer:inset:)`. Glass uses capsules or system shapes, not these values.
-- Borders: hairline 0.5 pt, emphasis 1 pt. Glass gets no custom borders.
+- Borders: hairline = one device pixel at every zoom and on every display (`Hairline`, `hairlineBorder(_:in:)`; in
+  AppKit `pixelAligned(Border.hairline)`), emphasis 1 pt. Never draw `Border.hairline` points directly: half a
+  point is no line at all, or one, or two pixels, depending on the zoom. Glass gets no custom borders.
+- Scroll bars that are always shown: 10 pt wide with a 6 pt knob (`SlimScroller`; the system's take 17 pt).
+  `SlimScrollBars` replaces them in AppKit and SwiftUI lists alike; a new list needs nothing. Bars that float over
+  the content stay the system's.
 - Shadows: `level1` (y 1, blur 3, 6 %), `level2` (y 4, blur 12, 10 %) — content, light appearance only.
 - Panels: window min 960×600; sidebar 200 / 248 / 380; inspector 340 / 360 / 560; content column max 520.
 - **Inspector visibility:** opens when something is selected (a commit, two commits, the WIP row) and closes
@@ -236,6 +243,21 @@ pixels. Add new screens to it.
     (renamed), warning triangle (conflict) — replaces the status letter in both panels.
   - **Commit panel:** `commit: <sha>`, the message in a `surface.sunken` box, author with "authored <date>"
     and the parent beside, then the files with a per-kind summary and a labelled Path / Tree switch.
+- **Zoom round (2026-12-31)** ([P8.ux.6](phases/08-post-v1/specs/P8.ux.6-chrome-at-every-zoom.md)) — wins over the
+  lists above:
+  - **Toolbar:** `[sidebar toggle] … [logotype] [sidebar tracking separator] [tab strip] [activity] [updates]`. The
+    logotype ends at the sidebar's edge, in the title bar. Nothing up there takes part in the workspace zoom.
+  - **Tabs:** flat, as high as the toolbar and side by side (132–232 pt), divided by hairlines. Selected:
+    `accent.muted` and a 2 pt `accent.base` line at the bottom edge; hover: `state.hover`. No glass of their own.
+  - **Panes** start right below the toolbar at every zoom level, without an empty band above or beside them.
+  - **Close buttons** (`CloseButton`: tabs, panels, messages, filters) get a wash and a stronger glyph on hover.
+  - **Filter fields** (`FilterField`): a `state.hover` capsule, 24 pt, with a magnifier. Esc clears, then leaves it.
+  - **History header:** titles centred in their row, one-pixel dividers (`GraphHeaderCell`).
+  - **No vibrancy in the glass panels:** labels, symbols, prompts and buttons there use tokens, never system label
+    colors. The window server blends vibrant ones with the glass, and under the zoom it sometimes cannot: the same
+    label was twice as bright at 90 %, a system search field black. `SharpnessTests` fails on such a layer.
+  - **Control shapes** do not change with the zoom: `zoomedControl()` picks another system size, whose own outline
+    differs (rounded up to regular, capsule from large on), so it sets the outline too.
 - Density: compact 22 pt rows, comfortable 26 pt (default).
 
 ## Motion (`MotionToken`)
@@ -245,7 +267,8 @@ rise; Reduce Motion → fade only. Nothing loops.
 
 ## Phase 1 chrome and content patterns
 
-Renders (real screen captures): `docs/phases/01-shell-and-tabs/screenshots/`.
+Renders (real screen captures): `docs/phases/01-shell-and-tabs/screenshots/`. The toolbar and the tabs described here
+were replaced by the zoom round above.
 
 - **Toolbar** (unified `NSToolbar`, system glass): `[sidebar toggle] [sidebar tracking separator] [tab strip]
   [⌄ all tabs] [inspector toggle] [profile capsule]`. The sidebar toggle sits beside the window controls over
@@ -293,7 +316,7 @@ Renders (real screen captures): `docs/phases/01-shell-and-tabs/screenshots/`.
 ## Phase 6 changelog
 
 - No token values changed. Rules made enforceable instead:
-  - Glass reaches features only through `jitGlass`, `tintedGlassBar`, `glassTab`, `GlassControlGroup`,
+  - Glass reaches features only through `jitGlass`, `tintedGlassBar`, `GlassControlGroup`,
     `FloatingGlassCapsule` and the button helpers `primaryGlassButton()` / `secondaryGlassButton()`
     (`untintedProminentGlassButton()` for the gallery). Lint forbids `buttonStyle(.glass…)` in features;
     `GlassPolicyTests` pins glass to the chrome files listed in `phases/06-polish-and-performance/visual-review.md`.

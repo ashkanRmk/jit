@@ -87,9 +87,18 @@ enum Snapshot {
         else { preconditionFailure("could not allocate a \(size) bitmap for the snapshot") }
         rep.size = size
         NSAppearance.current = variant.appearance
+        hideFloatingScrollBars(in: view)
         view.cacheDisplay(in: view.bounds, to: rep)
         window.contentView = nil
         return rep
+    }
+
+    /// Bars that float over the content have faded out while nothing scrolls. An offscreen render draws them anyway.
+    private static func hideFloatingScrollBars(in view: NSView) {
+        for subview in view.subviews {
+            if let bar = subview as? NSScroller, bar.scrollerStyle == .overlay { bar.isHidden = true }
+            hideFloatingScrollBars(in: subview)
+        }
     }
 
     /// Hosts a SwiftUI view with the variant's opaque-chrome environment.

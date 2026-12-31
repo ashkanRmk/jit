@@ -27,6 +27,8 @@ import Testing
             controller.showWindow(nil)
             window = try #require(controller.window)
             window.alphaValue = 0
+            // The real pointer may be over the invisible window: nothing in it may answer.
+            window.ignoresMouseEvents = true
             window.setContentSize(size)
             // JIT_TEST_BACKING_SCALE=1|2 picks a display (both kinds matter; a Mac may have only one).
             if let scale = ProcessInfo.processInfo.environment["JIT_TEST_BACKING_SCALE"].flatMap(Double.init),
@@ -34,7 +36,7 @@ import Testing
             {
                 window.setFrameOrigin(screen.visibleFrame.origin)
             }
-            viewport = try #require(window.contentViewController?.view as? WorkspaceZoomView)
+            viewport = controller.workspace
             model.setForeground(true)
         }
 
@@ -77,6 +79,8 @@ import Testing
                     #expect(
                         drawn >= (index == 0 ? minimum : 5),
                         "\(name) drew \(drawn) layers: was the screen shown at all?")
+                    let blended = SharpnessAudit.blendedLayers(in: shown)
+                    #expect(blended.isEmpty, "\(name): \(blended.joined(separator: ", "))")
                     let cut = SharpnessAudit.needlesslyCutLabels(in: shown)
                     #expect(cut.isEmpty, "\(name): \(cut.joined(separator: ", "))")
                 }
@@ -401,6 +405,8 @@ import Testing
             let root = try #require(viewport.layer)
             var drawn: [Int: [CGFloat]] = [:]
             func visit(_ layer: CALayer) {
+                // Not text: a scroll bar.
+                if layer.delegate is NSScroller { return }
                 let rect = layer.convert(layer.bounds, to: root)
                 // Row backgrounds and separators span the list.
                 if layer.contents != nil, rect.width > 4, rect.width < 200 {

@@ -12,7 +12,7 @@ struct CommandBarActions: View {
     let layout: CommandBarLayout
 
     var body: some View {
-        HStack(spacing: Space.s2) {
+        HStack(spacing: BarMetrics.spacing(tight: layout.isTight)) {
             // Fetch leads; Pull and Push sit in the middle of the row, after Branch (0.0.5).
             if layout.visible.contains(.sync), let operations = controller.operations {
                 FetchAction(operations: operations)
@@ -40,7 +40,7 @@ struct CommandBarActions: View {
             }
             if !layout.overflow.isEmpty { overflowMenu }
         }
-        .environment(\.barShowsTitles, layout.showsLabels)
+        .barItems(layout, labelsAllowed: controller.model.preferences.commandBarShowsLabels)
         .environment(\.barRunningAction, controller.session.operations.current?.title)
         .disabled(controller.session.isBusy)
         .accessibilityElement(children: .contain)
@@ -103,14 +103,28 @@ struct CommandBarActions: View {
 /// Sizes of the action bar's items (also used to decide what fits).
 enum BarMetrics {
     static let iconBox: CGFloat = IconSize.md + Space.s1
-    static let itemPadding: CGFloat = Space.s3
     static let itemMinWidth: CGFloat = 40
+    /// Icon, title and padding. The bar keeps this height when it is too narrow for titles, so the rows below
+    /// it do not move.
+    static let titledHeight: CGFloat = 38
+
+    static func itemPadding(tight: Bool) -> CGFloat { tight ? Space.s1 : Space.s3 }
+    static func spacing(tight: Bool) -> CGFloat { tight ? Space.s1 : Space.s2 }
 
     /// Width of one item with its title, or with the icon alone.
-    @MainActor static func itemWidth(_ title: String?) -> CGFloat {
-        guard let title else { return iconBox + 2 * itemPadding }
+    @MainActor static func itemWidth(_ title: String?, tight: Bool = false) -> CGFloat {
+        guard let title else { return iconBox + 2 * itemPadding(tight: false) }
         let text = ceil((title as NSString).size(withAttributes: [.font: TypeToken.caption.nsFont]).width)
-        return max(itemMinWidth, max(text, iconBox) + 2 * itemPadding)
+        return max(tight ? 0 : itemMinWidth, max(text, iconBox) + 2 * itemPadding(tight: tight))
+    }
+}
+
+extension View {
+    /// Tells the bar's items how they are laid out.
+    func barItems(_ layout: CommandBarLayout, labelsAllowed: Bool) -> some View {
+        environment(\.barShowsTitles, layout.showsLabels)
+            .environment(\.barItemsAreTight, layout.isTight)
+            .environment(\.barItemHeight, labelsAllowed ? BarMetrics.titledHeight : nil)
     }
 }
 
@@ -119,6 +133,16 @@ extension EnvironmentValues {
     var barShowsTitles: Bool {
         get { self[BarShowsTitlesKey.self] }
         set { self[BarShowsTitlesKey.self] = newValue }
+    }
+    /// The bar is too narrow for its usual spacing.
+    var barItemsAreTight: Bool {
+        get { self[BarItemsAreTightKey.self] }
+        set { self[BarItemsAreTightKey.self] = newValue }
+    }
+    /// The height every item takes; `nil`: its own.
+    var barItemHeight: CGFloat? {
+        get { self[BarItemHeightKey.self] }
+        set { self[BarItemHeightKey.self] = newValue }
     }
     var barRunningAction: String? {
         get { self[BarRunningActionKey.self] }
@@ -136,6 +160,8 @@ struct BarAction: View {
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.barShowsTitles) private var showsTitles
+    @Environment(\.barItemsAreTight) private var isTight
+    @Environment(\.barItemHeight) private var height
     @Environment(\.barRunningAction) private var runningAction
 
     private var isRunning: Bool {
@@ -181,9 +207,9 @@ struct BarAction: View {
                 }
             }
             .foregroundStyle(.token(isEnabled ? .textPrimary : .textDisabled))
-            .padding(.horizontal, BarMetrics.itemPadding)
+            .padding(.horizontal, BarMetrics.itemPadding(tight: isTight))
             .padding(.vertical, Space.s1)
-            .frame(minWidth: showsTitles ? BarMetrics.itemMinWidth : nil)
+            .frame(minWidth: showsTitles && !isTight ? BarMetrics.itemMinWidth : nil, minHeight: height)
             .background(
                 isHovered && isEnabled ? ColorToken.stateHover.color : .clear,
                 in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
@@ -297,6 +323,14 @@ struct StashActions: View {
 
 private struct BarShowsTitlesKey: EnvironmentKey {
     static let defaultValue = true
+}
+
+private struct BarItemsAreTightKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct BarItemHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
 }
 
 private struct BarRunningActionKey: EnvironmentKey {

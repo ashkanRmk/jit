@@ -7,6 +7,16 @@ import AppKit
 /// starts between two pixels is resampled when it is composited, which blurs its text, and Auto Layout's own
 /// pixel rounding inside such a view may never settle. Lengths that decide where layers start (row heights,
 /// manual frames) go through this grid.
+public enum PixelGrid {
+    /// Added to a distance that Auto Layout rounds, so that a tie always goes the same way.
+    ///
+    /// At some levels a distance ends exactly between two pixels: 6 points are 4.5 pixels at 75 %. Rounding noise then
+    /// decided, and the same view was a pixel higher after zooming in than after zooming out. Too small to see.
+    public static let tieBreak: CGFloat = 1.0 / 64
+
+    static func round(_ pixels: CGFloat) -> CGFloat { (pixels + tieBreak).rounded() }
+}
+
 extension NSView {
     /// Device pixels per point in this view's coordinates: the display's backing scale times any magnification
     /// of an enclosing scroll view. 1 while the view is not in a window.
@@ -21,7 +31,7 @@ extension NSView {
     /// `length` as a whole number of device pixels, never less than one pixel.
     public func pixelAligned(_ length: CGFloat) -> CGFloat {
         let scale = devicePixelsPerPoint
-        return max(1, (length * scale).rounded()) / scale
+        return max(1, PixelGrid.round(length * scale)) / scale
     }
 
     /// `rect`, in this view's coordinates, with each edge a whole number of device pixels from the view's
@@ -31,7 +41,7 @@ extension NSView {
     public func pixelAligned(_ rect: NSRect) -> NSRect {
         guard window != nil else { return rect }
         let scale = devicePixelsPerPoint
-        func aligned(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        func aligned(_ value: CGFloat) -> CGFloat { PixelGrid.round(value * scale) / scale }
         let minX = aligned(rect.minX)
         let minY = aligned(rect.minY)
         return NSRect(x: minX, y: minY, width: aligned(rect.maxX) - minX, height: aligned(rect.maxY) - minY)
@@ -47,7 +57,7 @@ extension NSView {
     /// Insets as whole device pixels (an inset of zero stays zero).
     public func pixelAligned(_ insets: NSEdgeInsets) -> NSEdgeInsets {
         let scale = devicePixelsPerPoint
-        func aligned(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        func aligned(_ value: CGFloat) -> CGFloat { PixelGrid.round(value * scale) / scale }
         return NSEdgeInsets(
             top: aligned(insets.top), left: aligned(insets.left), bottom: aligned(insets.bottom),
             right: aligned(insets.right))
@@ -62,8 +72,12 @@ extension NSView {
 // Auto Layout keeps the size it was told until it is invalidated, so both ask again when the grid changes
 // (here for a new window or display; the canvas tells them about a new zoom).
 
-/// A label for the zoomed workspace. See the note above.
+// Neither is vibrant. The window server blends vibrant text and symbols with the glass behind them, and under the
+// workspace zoom it cannot always: depending on zoom and window size the same label was then twice as bright.
+
+/// A label for the zoomed workspace. See the notes above.
 open class PixelAlignedLabel: NSTextField {
+    open override var allowsVibrancy: Bool { false }
     open override var alignmentRectInsets: NSEdgeInsets { pixelAligned(super.alignmentRectInsets) }
 
     /// The text's width, plus what Auto Layout may take away when it rounds both edges of the label to device
@@ -87,9 +101,10 @@ open class PixelAlignedLabel: NSTextField {
     }
 }
 
-/// An image view for the zoomed workspace. See the note above. For AppKit parents only: in a SwiftUI host its insets
+/// An image view for the zoomed workspace. See the notes above. For AppKit parents only: in a SwiftUI host its insets
 /// and the host's layout never agree, and AppKit ends the app after too many layout passes.
 open class PixelAlignedImageView: NSImageView {
+    open override var allowsVibrancy: Bool { false }
     open override var alignmentRectInsets: NSEdgeInsets { pixelAligned(super.alignmentRectInsets) }
 
     open override func layout() {
@@ -114,7 +129,7 @@ open class PixelAlignedImageView: NSImageView {
 
 /// A borderless symbol button for the zoomed workspace. The system's button places its image itself, on macOS 26
 /// between two pixels, so the symbol is an image view of our own; the button keeps clicks, keyboard and accessibility.
-public final class PixelAlignedSymbolButton: NSButton {
+open class PixelAlignedSymbolButton: NSButton {
     private let symbol = PixelAlignedImageView()
 
     public init() {
@@ -129,7 +144,7 @@ public final class PixelAlignedSymbolButton: NSButton {
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+    public required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     /// The symbol to show (`image` stays empty, or the system would draw it as well).
     public var symbolImage: NSImage? {
@@ -140,23 +155,51 @@ public final class PixelAlignedSymbolButton: NSButton {
         }
     }
 
-    public override var isEnabled: Bool { didSet { updateColor() } }
-    public override var isHighlighted: Bool { didSet { updateColor() } }
+    open override var isEnabled: Bool { didSet { updateColor() } }
+    open override var isHighlighted: Bool { didSet { updateColor() } }
+
+    /// On the accent-colored selection the symbol is as light as the row's text.
+    public var isOnSelection = false { didSet { if isOnSelection != oldValue { updateColor() } } }
 
     private func updateColor() {
-        symbol.contentTintColor = isEnabled ? .secondaryLabelColor : .tertiaryLabelColor
+        symbol.contentTintColor =
+            isOnSelection
+            ? .alternateSelectedControlTextColor
+            : (isEnabled ? ColorToken.textSecondary : ColorToken.textTertiary).nsColor
         // Borderless buttons dim while they are pressed.
         symbol.alphaValue = isHighlighted ? 0.5 : 1
     }
 
-    public override func layout() {
+    open override func layout() {
         super.layout()
         let target = pixelAligned(bounds)
         if !symbol.frame.isNearly(target) { symbol.frame = target }
     }
 
     /// The symbol is a picture on the button, not something to click by itself.
-    public override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    open override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+}
+
+/// The show / hide button of an outline's row, on when the row is open. The system's takes its insets from the symbol
+/// it shows: those are in points, so while the row is closed the button starts between two pixels.
+public final class PixelAlignedDisclosureButton: PixelAlignedSymbolButton {
+    public override init() {
+        super.init()
+        setAccessibilityRole(.disclosureTriangle)
+        updateSymbol()
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// A click changes the state without coming through here; the outline then sets it again.
+    public override var state: NSControl.StateValue { didSet { updateSymbol() } }
+
+    private func updateSymbol() {
+        setAccessibilityLabel(state == .on ? "Hide" : "Show")
+        symbolImage = NSImage(
+            systemSymbolName: state == .on ? "chevron.down" : "chevron.forward", accessibilityDescription: nil)
+    }
 }
 
 extension NSRect {
@@ -188,23 +231,56 @@ extension NSRect {
     mutating func end() { isAligning = false }
 
     /// The requested frame with each edge on the nearest device pixel of the superview.
+    ///
+    /// A cell is as high as its row: no table here has space between its rows. The table rounds the frames of cells
+    /// to half points on their own, and does not do it again when the zoom goes back, so a cell could end a pixel
+    /// before its row, or a level look different after zooming in than after zooming out.
     func aligned(in view: NSView) -> NSRect? {
         guard let requested else { return nil }
         guard view.window != nil, let superview = view.superview else { return requested }
-        return superview.pixelAligned(requested)
+        var frame = superview.pixelAligned(requested)
+        if superview is NSTableRowView {
+            frame.origin.y = 0
+            frame.size.height = superview.bounds.height
+        }
+        return frame
     }
 }
+
+/// A cell that follows its row onto the device pixel grid.
+@MainActor private protocol PixelAlignedCell: NSView { func pixelGridDidChange() }
+
+extension PixelAlignedTableCellView: PixelAlignedCell {}
+extension PixelAlignedView: PixelAlignedCell {}
 
 /// A table row that sits on the device pixel grid.
 open class PixelAlignedTableRowView: NSTableRowView {
     private var tableFrame = RequestedFrame()
 
+    open override var isSelected: Bool { didSet { updateButtons() } }
+    open override var isEmphasized: Bool { didSet { updateButtons() } }
+
+    open override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        updateButtons()
+    }
+
+    /// An outline's show / hide button is a view of the row, not of its cell.
+    private func updateButtons() {
+        for case let button as PixelAlignedSymbolButton in subviews {
+            button.isOnSelection = interiorBackgroundStyle == .emphasized
+        }
+    }
+
     /// Aligns the frame again: the zoom or the display changed.
     public func pixelGridDidChange() {
         guard let target = tableFrame.aligned(in: self) else { return }
+        let height = super.frame.height
         tableFrame.begin()
         defer { tableFrame.end() }
         super.frame = target
+        guard target.height != height else { return }
+        for case let cell as any PixelAlignedCell in subviews { cell.pixelGridDidChange() }
     }
 
     open override var frame: NSRect {

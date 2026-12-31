@@ -16,6 +16,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
 
     /// The visible tab's graph (benchmarks).
     var activeGraph: GraphViewController? { activeWorkbench?.graph }
+    /// The zoomed area below the toolbar (tests).
+    var workspace: WorkspaceZoomView { container.viewport }
     /// The visible tab's workbench, if it is a repository tab.
     var activeWorkbench: WorkbenchController? { container.current as? WorkbenchController }
     /// One controller per loaded tab, kept while the tab is open (instant switching); dropped when the
@@ -32,6 +34,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
     /// Kept free at the toolbar's trailing end, so the strip never pushes an item out of place.
     private static let trailingInset: CGFloat = 28
     private var stripWidth: NSLayoutConstraint?
+    private var stripHeight: NSLayoutConstraint?
+    private var isChromeUpdatePending = false
     private var observers: [any NSObjectProtocol] = []
     private var palette: CommandPaletteController?
 
@@ -47,6 +51,8 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
     /// Without it the system placed the toggle after the sidebar of whichever split view it found — loaded
     /// tabs keep their (hidden) split views in the window — so the toggle moved after tab switches.
     static let sidebarSeparatorIdentifier = NSToolbarItem.Identifier("jit.sidebar.separator")
+    /// The logotype at the sidebar's end of the toolbar. Like everything up there it ignores the workspace zoom.
+    static let logotypeIdentifier = NSToolbarItem.Identifier("jit.logotype")
 
     public init(model: AppModel) {
         self.model = model
@@ -153,28 +159,27 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         container.show(controller)
         updateSidebarSeparator()
         // Once more after layout: the new tab's sidebar has its width only then.
-        DispatchQueue.main.async { [weak self] in self?.updateChromeWidth() }
+        updateChromeWidthAfterLayout()
         updateTitle()
         updateChromeWidth()
     }
 
-    /// Present only while the visible tab has a sidebar, and always follows that tab's split view.
+    /// The separator between the logotype and the tabs always follows the visible tab's split view.
     private func updateSidebarSeparator() {
-        guard let toolbar = window?.toolbar else { return }
+        guard let toolbar = window?.toolbar,
+            let splitView = (container.current as? any SidebarColumnHost)?.splitView
+        else { return }
         let index = toolbar.items.firstIndex { $0.itemIdentifier == Self.sidebarSeparatorIdentifier }
-        guard let workbench = container.current as? WorkbenchController else {
-            if let index { toolbar.removeItem(at: index) }
-            return
-        }
         if let index {
-            if (toolbar.items[index] as? NSTrackingSeparatorToolbarItem)?.splitView === workbench.splitView { return }
+            if (toolbar.items[index] as? NSTrackingSeparatorToolbarItem)?.splitView === splitView { return }
             // A new item per split view: assigning `splitView` on the existing item throws inside AppKit
             // ("Cannot remove an observer … splitView._peeking", seen on a tab switch).
             toolbar.removeItem(at: index)
         }
-        let after = toolbar.items.firstIndex { $0.itemIdentifier == Self.sidebarToggleIdentifier }.map { $0 + 1 } ?? 0
-        pendingSeparatorSplitView = workbench.splitView
-        toolbar.insertItem(withItemIdentifier: Self.sidebarSeparatorIdentifier, at: after)
+        guard let next = index ?? toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.stripIdentifier })
+        else { return }
+        pendingSeparatorSplitView = splitView
+        toolbar.insertItem(withItemIdentifier: Self.sidebarSeparatorIdentifier, at: next)
         pendingSeparatorSplitView = nil
     }
 
@@ -184,10 +189,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             workbench.onSidebarGeometryChange = { [weak self] in self?.updateChromeWidth() }
             return workbench
         }
-        let host = WorkspaceHostingController(rootView: NewTabView(model: model, actions: newTabActions()))
-        host.sizingOptions = []
-        // The page draws under the glass toolbar; its own layout keeps clear of it.
-        return host
+        return NewTabController(model: model, actions: newTabActions())
     }
 
     private func updateTitle() {
@@ -260,24 +262,30 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         model.scheduleSave()
     }
 
-    /// The tab strip takes the toolbar space after the sidebar (or after the toggle when the sidebar is closed),
-    /// minus the activity item and the bell. The estimate is deliberately the larger of the two possible
-    /// origins plus the toggle: a strip that is too wide falls into the toolbar's overflow (the 0.0.3 "tabs
-    /// gone" bug), one a little narrower only leaves a gap.
+    /// The tab strip takes the toolbar space after the sidebar (or after the logotype when the sidebar is closed),
+    /// minus the activity item and the bell. Whatever is not known yet is estimated on the large side: a strip
+    /// that is too wide falls into the toolbar's overflow (the 0.0.3 "tabs gone" bug), while the flexible space
+    /// after it takes up what a narrower one leaves, so the trailing items never move.
     func updateChromeWidth() {
         guard let window else { return }
-        let width = window.frame.width
-        var origin = Self.trafficLightsWidth
-        if let workbench = container.current as? WorkbenchController, !workbench.isSidebarCollapsed {
-            origin = max(
-                origin,
-                workbench.view.convert(NSRect(x: 0, y: 0, width: workbench.sidebarWidth, height: 1), to: nil).width)
+        // The toggle and the logotype stand beside the window controls even without a sidebar.
+        var origin = Self.trafficLightsWidth + Self.systemItemWidth + SidebarMetrics.logotypeWidth + Space.s5
+        var edge: CGFloat = 0
+        if let host = container.current as? any SidebarColumnHost, host.openSidebarWidth > 0 {
+            edge = host.view.convert(NSPoint(x: host.openSidebarWidth, y: 0), to: nil).x
+            origin = max(origin, edge)
         }
-        origin += Self.systemItemWidth
-        // The strip's real position wins when it is on screen and further right than the estimate.
+        origin += Space.s4
+        // The toolbar follows the sidebar's edge in its own layout, a moment after the sidebar or the zoom changed.
+        var isSettled = true
         if let stripView, stripView.window != nil, !stripView.isHiddenOrHasHiddenAncestor {
             let measured = stripView.convert(stripView.bounds, to: nil).minX
-            if measured > origin, measured < width - TabMetrics.minWidth { origin = measured }
+            if measured > edge, measured < window.frame.width - TabMetrics.minWidth {
+                isSettled = measured <= origin
+                origin = measured
+            } else {
+                isSettled = false
+            }
         }
         let activityWidth =
             activityItem.map { _ in
@@ -285,18 +293,44 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             } ?? 0
         let updatesWidth = max(Self.systemItemWidth, (updatesItem?.view?.fittingSize.width ?? 0) + Space.s6)
         let trailing = Self.trailingInset + activityWidth + updatesWidth
-        let strip = max(TabMetrics.minWidth + TabMetrics.newTabButton, width - origin - trailing)
-        if abs((stripWidth?.constant ?? 0) - strip) > 0.5 { stripWidth?.constant = strip }
+        let strip = max(TabMetrics.minWidth + TabMetrics.newTabButton, window.frame.width - origin - trailing)
+        if let stripWidth, abs(stripWidth.constant - strip) > 0.5 {
+            stripWidth.constant = strip
+            isSettled = false
+        }
+        // The tabs are as high as the toolbar.
+        let toolbarHeight = window.frame.height - window.contentLayoutRect.maxY
+        if let stripHeight, toolbarHeight > 0, abs(stripHeight.constant - toolbarHeight) > 0.5 {
+            stripHeight.constant = toolbarHeight
+        }
+        if !isSettled { updateChromeWidthAfterLayout() }
+    }
+
+    /// Once per change from outside: a second look never asks for a third.
+    private func updateChromeWidthAfterLayout() {
+        guard !isChromeUpdatePending else { return }
+        isChromeUpdatePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            window?.layoutIfNeeded()
+            updateChromeWidth()
+            isChromeUpdatePending = false
+        }
     }
 
     // MARK: - Toolbar
 
     public func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.sidebarToggleIdentifier, Self.stripIdentifier, Self.updatesIdentifier]
+        [
+            Self.sidebarToggleIdentifier, .flexibleSpace, Self.logotypeIdentifier, Self.stripIdentifier, .flexibleSpace,
+            Self.updatesIdentifier,
+        ]
     }
 
     public func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar) + [Self.sidebarSeparatorIdentifier, Self.activityIdentifier]
+        toolbarDefaultItemIdentifiers(toolbar) + [
+            Self.sidebarSeparatorIdentifier, Self.activityIdentifier,
+        ]
     }
 
     public func toolbar(
@@ -315,7 +349,7 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             button.contentTintColor = .secondaryLabelColor
             button.translatesAutoresizingMaskIntoConstraints = false
             button.widthAnchor.constraint(equalToConstant: IconSize.lg + Space.s4).isActive = true
-            button.heightAnchor.constraint(equalToConstant: TabMetrics.height).isActive = true
+            button.heightAnchor.constraint(equalToConstant: IconSize.lg + Space.s4).isActive = true
             button.setAccessibilityLabel("Toggle Sidebar")
             item.view = button
             item.isBordered = false
@@ -326,19 +360,28 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
         case Self.sidebarSeparatorIdentifier:
             guard let splitView = pendingSeparatorSplitView else { return nil }
             return NSTrackingSeparatorToolbarItem(identifier: identifier, splitView: splitView, dividerIndex: 0)
+        case Self.logotypeIdentifier:
+            let item = NSToolbarItem(itemIdentifier: identifier)
+            item.view = WorkspaceHostingView(rootView: JitLogotype(height: SidebarMetrics.logotypeHeight))
+            item.isBordered = false
+            item.label = "Jit"
+            item.visibilityPriority = .high
+            return item
         case Self.stripIdentifier:
             let item = NSToolbarItem(itemIdentifier: identifier)
             let host = WorkspaceHostingView(rootView: TabStripView(model: model))
             host.translatesAutoresizingMaskIntoConstraints = false
+            host.sizingOptions = []
             host.clipsToBounds = true
             let width = host.widthAnchor.constraint(equalToConstant: 600)
             width.isActive = true
-            host.heightAnchor.constraint(equalToConstant: TabMetrics.height + Space.s2 * 2).isActive = true
+            let height = host.heightAnchor.constraint(equalToConstant: TabMetrics.height)
+            height.isActive = true
             stripWidth = width
+            stripHeight = height
             stripView = host
             item.view = host
-            // The strip is its own single glass container; without this the toolbar would wrap it in a
-            // second glass platter (glass nested in glass).
+            // The tabs are flat; without this the toolbar would put a glass platter around the strip.
             item.isBordered = false
             item.label = "Tabs"
             item.visibilityPriority = .high
@@ -742,7 +785,6 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate, N
             Task { @MainActor in self?.observeZoom() }
         }
         let factor = CGFloat(model.preferences.zoomLevel.factor)
-        window?.titlebarSeparatorStyle = factor > 1 ? .none : .automatic
         container.setZoom(factor)
         updateChromeWidth()
     }
@@ -961,7 +1003,7 @@ final class ContentContainerViewController: NSViewController {
     private(set) var current: NSViewController?
     var onDropFolder: ((URL) -> Void)?
     var toastModel: AppModel?
-    private let viewport = WorkspaceZoomView()
+    let viewport = WorkspaceZoomView()
     private let content = DropTargetView()
 
     func setZoom(_ factor: CGFloat) {
@@ -973,7 +1015,18 @@ final class ContentContainerViewController: NSViewController {
         let view = content
         view.onDrop = { [weak self] url in self?.onDropFolder?(url) }
         viewport.documentView = view
-        self.view = viewport
+        let root = NSView()
+        viewport.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(viewport)
+        NSLayoutConstraint.activate([
+            viewport.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            viewport.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            // Below the toolbar, not under it: AppKit hands a magnified view the toolbar's height in unzoomed
+            // points, which left an empty band above every pane when zoomed in.
+            viewport.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            viewport.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        self.view = root
         if let toastModel {
             let toast = WorkspaceHostingView(rootView: OperationToasts(model: toastModel))
             toast.translatesAutoresizingMaskIntoConstraints = false
@@ -1006,7 +1059,7 @@ final class ContentContainerViewController: NSViewController {
             child.autoresizingMask = [.width, .height]
             content.setContent(child)
         }
-        (controller as? WorkbenchController)?.willBecomeVisible()
+        (controller as? any SidebarColumnHost)?.willBecomeVisible()
         view.window?.makeFirstResponder(controller.view)
     }
 

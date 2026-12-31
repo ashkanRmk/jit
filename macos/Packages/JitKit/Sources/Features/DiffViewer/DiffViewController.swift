@@ -31,9 +31,6 @@ public final class DiffViewController: NSViewController, CodeLinesDelegate, NSMe
         let root = NSView()
         root.wantsLayer = true
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
-        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
         scrollView.backgroundColor = ColorToken.surfaceCanvas.nsColor
         scrollView.automaticallyAdjustsContentInsets = false
@@ -100,13 +97,8 @@ public final class DiffViewController: NSViewController, CodeLinesDelegate, NSMe
         }
         onLineDrag = { [weak self] row, column in self?.model.drag(row: row, column: column) }
         onKey = { [weak self] event in self?.model.key(event) ?? false }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(frameChanged), name: NSView.frameDidChangeNotification, object: scrollView)
-        scrollView.postsFrameChangedNotifications = true
         sourceChanged()
     }
-
-    @objc private func frameChanged() { codeView.reloadData() }
 
     /// Breaks the controller → view → chrome host → `DiffChromeView` → controller cycle (P6.6). Called once when
     /// the tab's workbench is removed for good.
@@ -121,7 +113,6 @@ public final class DiffViewController: NSViewController, CodeLinesDelegate, NSMe
     private func sourceChanged() {
         codeView.showsWhitespace = model.showsWhitespace
         codeView.wrapsLines = model.wrapsLines
-        scrollView.hasHorizontalScroller = !model.wrapsLines
         codeView.dataSource = model.source
         scrollView.isHidden = model.source == nil || model.markdownPreview != nil
         markdownHost?.isHidden = model.markdownPreview == nil
@@ -350,7 +341,7 @@ struct DiffChromeView: View {
             toolsRow
                 .padding(.horizontal, Space.s5)
                 .frame(height: 40)
-            Rectangle().fill(ColorToken.borderSubtle.color).frame(height: Border.hairline)
+            Hairline()
             if let banner = model.banner {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
                     Image(systemName: "info.circle")
@@ -362,13 +353,7 @@ struct DiffChromeView: View {
                         .foregroundStyle(.token(.textPrimary))
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button {
-                        model.dismissBanner()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .zoomedButton(.borderless)
-                    .accessibilityLabel("Dismiss")
+                    CloseButton("Dismiss", size: .small) { model.dismissBanner() }
                 }
                 .padding(Space.s4)
                 .background(ColorToken.surfaceRaised.color)
@@ -416,18 +401,7 @@ struct DiffChromeView: View {
                     .outlineButton(action.stage ? .success : .danger)
                     .help(action.stage ? "Stage every change in this file" : "Unstage every change in this file")
             }
-            Button {
-                model.requestClose()
-            } label: {
-                Image(systemName: "xmark")
-                    .symbolSize(IconSize.md - 2, weight: .medium)
-                    .foregroundStyle(.token(.textSecondary))
-                    .frame(width: IconSize.lg + Space.s2, height: IconSize.lg + Space.s2)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Close Diff (Esc)")
-            .accessibilityLabel("Close diff")
+            CloseButton("Close diff", help: "Close Diff (Esc)") { model.requestClose() }
         }
         .accessibilityElement(children: .contain)
     }
@@ -480,21 +454,15 @@ struct DiffChromeView: View {
 
     /// The whole file, or only what changed.
     private var viewPicker: some View {
-        Picker(
+        SegmentSwitch(
             "View",
             selection: Binding(
                 get: { model.layout == .fullFile },
-                set: { model.layout = $0 ? .fullFile : diffLayout })
-        ) {
-            Text("File View").tag(true)
-            Text("Diff View").tag(false)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+                set: { model.layout = $0 ? .fullFile : diffLayout }),
+            segments: [("File View", true), ("Diff View", false)]
+        )
         .controlSize(.small)
-        .fixedSize()
         .help("Show the whole file, or only the changes")
-        .zoomedControl()
     }
 
     private func navigator(showsCount: Bool) -> some View {
@@ -568,10 +536,11 @@ struct DiffChromeView: View {
             Button("Go to Line…") { controller.diffGoToLine(nil) }
             Button("Blame File") { model.blame() }
         } label: {
-            Image(systemName: "ellipsis").symbolSize(IconSize.md)
+            ChromeSymbol(name: "ellipsis")
         }
         .menuStyle(.button)
-        .buttonStyle(.borderless)
+        // Not borderless: the system draws that symbol itself, at the same size at every zoom.
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Layout and Options")
@@ -587,8 +556,9 @@ struct DiffChromeView: View {
                     .zoomedLabel()
                     .foregroundStyle(.token(.textSecondary))
                     .accessibilityHidden(true)
-                TextField("Find", text: $model.query)
+                TextField("Find", text: $model.query, prompt: .prompt("Find"))
                     .textFieldStyle(.plain)
+                    .foregroundStyle(.token(.textPrimary))
                     .frame(width: 120)
                     .focused($findFocused)
                     .onSubmit { model.nextMatch(forward: true) }
@@ -597,7 +567,7 @@ struct DiffChromeView: View {
                         showsFind = false
                         controller.focusBody()
                     }
-                    .zoomedControl()
+                    .zoomedField()
                 Text(model.matchSummary)
                     .typeStyle(.caption)
                     .monospacedDigit()
@@ -615,7 +585,8 @@ struct DiffChromeView: View {
                 }
                 .accessibilityLabel("Next match")
             }
-            .buttonStyle(.borderless)
+            .foregroundStyle(.token(.textSecondary))
+            .buttonStyle(.plain)
             .padding(.horizontal, Space.s3)
             .padding(.vertical, Space.s2)
             .background(ColorToken.stateHover.color, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
@@ -635,10 +606,11 @@ struct DiffChromeView: View {
             Divider()
             Button("Go to Line…") { controller.diffGoToLine(nil) }
         } label: {
-            Image(systemName: "ellipsis").symbolSize(IconSize.md)
+            ChromeSymbol(name: "ellipsis")
         }
         .menuStyle(.button)
-        .buttonStyle(.borderless)
+        // Not borderless: the system draws that symbol itself, at the same size at every zoom.
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Diff Options")
@@ -653,25 +625,33 @@ private struct ChromeToggle: View {
     let title: String
     let isOn: Bool
     let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { ChromeSymbol(name: symbol, isOn: isOn) }
+            .buttonStyle(.plain)
+            .help(title)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// What the icon switches and menus of the diff chrome look like.
+private struct ChromeSymbol: View {
+    let name: String
+    var isOn = false
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .symbolSize(IconSize.md - 2, weight: isOn ? .semibold : .regular)
-                .foregroundStyle(isOn ? .token(.accentBase) : .token(.textSecondary))
-                .frame(width: IconSize.lg + Space.s3, height: IconSize.lg + Space.s2)
-                .background(
-                    isOn ? ColorToken.accentMuted.color : isHovered ? ColorToken.stateHover.color : .clear,
-                    in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+        Image(systemName: name)
+            .symbolSize(IconSize.md - 2, weight: isOn ? .semibold : .regular)
+            .foregroundStyle(isOn ? .token(.accentBase) : .token(.textSecondary))
+            .frame(width: IconSize.lg + Space.s3, height: IconSize.lg + Space.s2)
+            .background(
+                isOn ? ColorToken.accentMuted.color : isHovered ? ColorToken.stateHover.color : .clear,
+                in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+            )
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
     }
 }
 

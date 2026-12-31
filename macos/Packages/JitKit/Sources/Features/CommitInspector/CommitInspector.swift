@@ -305,8 +305,9 @@ private struct CommitHeader: View {
                     Pasteboard.copy(details.oid.hex(model.format))
                 } label: {
                     Image(systemName: "doc.on.doc").symbolSize(IconSize.sm)
+                        .foregroundStyle(.token(.textSecondary))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Copy the full SHA (\(details.oid.hex(model.format)))")
                 .accessibilityLabel("Copy SHA")
                 Spacer(minLength: 0)
@@ -336,9 +337,7 @@ private struct CommitHeader: View {
             .background(
                 ColorToken.surfaceSunken.color, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                    .strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+            .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
             HStack(alignment: .top, spacing: Space.s4) {
                 VStack(alignment: .leading, spacing: Space.s4) {
                     PersonLine(
@@ -367,7 +366,10 @@ private struct CommitHeader: View {
                         VStack(alignment: .trailing, spacing: Space.s1) {
                             ForEach(details.parents, id: \.self) { parent in
                                 Button(parent.hex(model.format, length: 7)) { model.selectCommit(parent) }
-                                    .buttonStyle(.link)
+                                    // Not the system's link style: its label moves by a pixel with the zoom.
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(.link)
+                                    .pointerStyle(.link)
                                     .typeStyle(.monoCaption)
                                     .help("Select parent \(parent.hex(model.format, length: 7))")
                             }
@@ -489,7 +491,7 @@ struct AvatarView: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+        .hairlineBorder(in: Circle())
         .accessibilityHidden(true)
     }
 
@@ -518,8 +520,10 @@ private struct CompareHeader: View {
                     model.swapComparison()
                 } label: {
                     Image(systemName: "arrow.left.arrow.right")
+                        .zoomedLabel()
+                        .foregroundStyle(.token(.textSecondary))
                 }
-                .zoomedButton(.borderless)
+                .buttonStyle(.plain)
                 .help("Swap")
                 .accessibilityLabel("Swap comparison")
             }
@@ -558,26 +562,16 @@ private struct FilesSection: View {
                     .monospacedDigit()
                     .foregroundStyle(.token(.textTertiary))
             }
-            Picker("", selection: Bindable(model).showsTree) {
-                Label("Path", systemImage: "list.bullet").labelStyle(.titleAndIcon).tag(false)
-                Label("Tree", systemImage: "list.bullet.indent").labelStyle(.titleAndIcon).tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .zoomedControl()
+            SegmentSwitch(
+                "File list", selection: Bindable(model).showsTree, segments: [("Path", false), ("Tree", true)]
+            )
             .frame(maxWidth: .infinity)
             if isMerge {
-                Picker("", selection: .constant(0)) {
-                    Text("First parent").tag(0)
-                    Text("Combined").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                SegmentSwitch(
+                    "Merge diff", selection: .constant(0), segments: [("First parent", 0), ("Combined", 1)]
+                )
                 .disabled(true)
                 .help("Combined diff is planned")
-                .zoomedControl()
             }
             if let error = model.error {
                 InlineError(text: error)

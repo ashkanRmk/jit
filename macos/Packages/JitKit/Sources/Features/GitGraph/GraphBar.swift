@@ -50,7 +50,7 @@ struct GraphBar: View {
         // show through the tools.
         .background(ColorToken.surfaceCanvas.color)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(ColorToken.borderSubtle.color).frame(height: Border.hairline)
+            Hairline()
         }
         .animation(reduceMotion ? nil : MotionToken.glassMorph.animation, value: chips.map(\.id))
         .animation(reduceMotion ? nil : MotionToken.glassMorph.animation, value: showsSearchField)
@@ -82,13 +82,13 @@ struct GraphBar: View {
     }
 
     private func commandItems(layout: CommandBarLayout) -> some View {
-        HStack(spacing: Space.s2) {
+        HStack(spacing: BarMetrics.spacing(tight: layout.isTight)) {
             CommandBarActions(controller: controller, layout: layout)
             if !showsSearchField {
                 BarAction(title: "Search", symbol: "magnifyingglass", help: "Search Commits (⌘F)") {
                     expandSearch()
                 }
-                .environment(\.barShowsTitles, layout.showsLabels)
+                .barItems(layout, labelsAllowed: controller.model.preferences.commandBarShowsLabels)
                 .environment(\.barRunningAction, controller.isSlow || isDeepRunning ? "Search" : nil)
             }
         }
@@ -110,18 +110,18 @@ struct GraphBar: View {
     /// with the bar's font; the trailing side keeps what it needs.
     private func commandLayout(reservingTrailing: Bool = true) -> CommandBarLayout {
         let groups: [CommandBarGroup] = [.branch, .sync, .stash, .history, .terminal]
-        func item(_ title: String) -> CommandBarLayout.GroupWidth {
-            .init(labelled: BarMetrics.itemWidth(title), iconOnly: BarMetrics.itemWidth(nil))
-        }
         func sum(_ titles: [String]) -> CommandBarLayout.GroupWidth {
-            let widths = titles.map(item)
-            let gaps = Space.s2 * CGFloat(titles.count - 1)
+            func total(tight: Bool, _ width: (String) -> CGFloat) -> CGFloat {
+                titles.reduce(BarMetrics.spacing(tight: tight) * CGFloat(titles.count - 1)) { $0 + width($1) }
+            }
             return .init(
-                labelled: widths.reduce(gaps) { $0 + $1.labelled }, iconOnly: widths.reduce(gaps) { $0 + $1.iconOnly })
+                labelled: total(tight: false) { BarMetrics.itemWidth($0) },
+                tight: total(tight: true) { BarMetrics.itemWidth($0, tight: true) },
+                iconOnly: total(tight: false) { _ in BarMetrics.itemWidth(nil) })
         }
         let widths: [CommandBarGroup: CommandBarLayout.GroupWidth] = [
-            .sync: sum(["Pull ↓99", "Publish", "Fetch"]), .branch: item("Branch"), .stash: sum(["Stash", "Pop"]),
-            .terminal: item("Terminal"), .history: item("Reflog"),
+            .sync: sum(["Pull ↓99", "Publish", "Fetch"]), .branch: sum(["Branch"]), .stash: sum(["Stash", "Pop"]),
+            .terminal: sum(["Terminal"]), .history: sum(["Reflog"]),
         ]
         // In the centred row with the commands: the Search item.
         let extras = showsSearchField ? 0 : BarMetrics.itemWidth("Search") + Space.s2
@@ -131,8 +131,9 @@ struct GraphBar: View {
         trailing += CGFloat(chips.count) * 160
         let available = max(barWidth - 2 * Space.s4 - extras - (reservingTrailing ? trailing + Space.s2 : 0), 0)
         return CommandBarLayout.make(
-            available: available, groups: groups, widths: widths, spacing: Space.s2,
-            overflowButton: BarMetrics.itemWidth(nil), labelsAllowed: controller.model.preferences.commandBarShowsLabels
+            available: available, groups: groups, widths: widths, spacing: BarMetrics.spacing(tight: false),
+            tightSpacing: BarMetrics.spacing(tight: true), overflowButton: BarMetrics.itemWidth(nil),
+            labelsAllowed: controller.model.preferences.commandBarShowsLabels
         )
     }
 
@@ -173,7 +174,7 @@ struct GraphBar: View {
                     return .handled
                 }
                 .accessibilityLabel("Search commits")
-                .zoomedControl()
+                .zoomedField()
             if !model.searchText.isEmpty {
                 Button {
                     model.searchText = ""
@@ -223,6 +224,8 @@ struct GraphBar: View {
             } label: {
                 Image(systemName: "line.3.horizontal.decrease").zoomedLabel()
             }
+            // Not borderless: the system draws that symbol itself, at the same size at every zoom.
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .help("Filter and search options")
             .zoomedControl()
@@ -321,15 +324,11 @@ private struct ChipView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: 200)
-            Button(action: chip.remove) {
-                Image(systemName: "xmark")
-                    .symbolSize(IconSize.sm, weight: .semibold)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Exit \(chip.title)")
+            CloseButton("Exit \(chip.title)", size: .small, action: chip.remove)
         }
-        .padding(.horizontal, Space.s4)
-        .padding(.vertical, Space.s3)
+        .padding(.leading, Space.s4)
+        .padding(.trailing, Space.s2)
+        .padding(.vertical, Space.s2)
         .background(ColorToken.stateHover.color, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
         .help(chip.tooltip ?? chip.title)
     }
@@ -386,9 +385,7 @@ private struct ErrorBanner: View {
         }
         .padding(Space.s5)
         .background(ColorToken.surfaceRaised.color, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+        .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 }
 

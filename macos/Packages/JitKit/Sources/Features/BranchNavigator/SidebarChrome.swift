@@ -65,10 +65,7 @@ struct SidebarBranchHeader: View {
                 (isHovered ? ColorToken.statePressed : ColorToken.stateHover).color.opacity(SidebarMetrics.cardOpacity),
                 in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                    .strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline)
-            )
+            .hairlineBorder(in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -92,7 +89,9 @@ enum SidebarMetrics {
     static let cardOpacity: Double = 0.45
     static let rowHeight: CGFloat = 26
     static let footerHeight: CGFloat = 44
+    /// The logotype in the toolbar, above the sidebar.
     static let logotypeHeight: CGFloat = 22
+    static let logotypeWidth: CGFloat = 38
 }
 
 /// The sidebar's bottom row (0.0.3; the profile used to be a toolbar item): the active Git profile, which
@@ -158,7 +157,7 @@ struct SidebarFooter: View {
         .frame(height: SidebarMetrics.footerHeight)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) {
-            Rectangle().fill(ColorToken.borderSubtle.color).frame(height: Border.hairline)
+            Hairline()
         }
     }
 

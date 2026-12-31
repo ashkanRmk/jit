@@ -89,9 +89,6 @@ final class ResolverPaneView: NSView, CodeLinesDelegate {
         title.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(title)
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
         scroll.drawsBackground = true
         scroll.backgroundColor = ColorToken.surfaceCanvas.nsColor
         scroll.documentView = codeView

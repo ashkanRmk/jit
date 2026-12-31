@@ -13,7 +13,7 @@ public struct ContentCard: ViewModifier {
         content
             .padding(padding)
             .background(ColorToken.surfaceRaised.color, in: shape)
-            .overlay(shape.strokeBorder(ColorToken.borderSubtle.color, lineWidth: Border.hairline))
+            .hairlineBorder(in: shape)
             .shadow(
                 color: .black.opacity(colorScheme == .light ? shadow.opacity : 0),
                 radius: shadow.blur / 2, y: shadow.y)

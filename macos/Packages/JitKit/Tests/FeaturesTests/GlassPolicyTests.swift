@@ -7,7 +7,6 @@ import Testing
 @Suite struct GlassPolicyTests {
     /// Files allowed to place glass, with the chrome surface each one owns (visual-review.md inventory).
     static let allowlist: [String: String] = [
-        "TabStrip.swift": "toolbar tab strip (one GlassEffectContainer)",
         "ProfileViews.swift": "toolbar profile capsule and switcher popover actions",
         "CommandBarView.swift": "floating command bar over the graph",
         "GraphBar.swift": "graph command bar / search capsule",
@@ -21,8 +20,8 @@ import Testing
     ]
 
     static let glassCalls = [
-        "jitGlass(", "primaryGlassButton(", "secondaryGlassButton(", "tintedGlassBar(", "glassTab(",
-        "GlassControlGroup", "FloatingGlassCapsule", "GlassTabStrip", ".glassEffect(", "NSGlassEffectView",
+        "jitGlass(", "primaryGlassButton(", "secondaryGlassButton(", "tintedGlassBar(",
+        "GlassControlGroup", "FloatingGlassCapsule", ".glassEffect(", "NSGlassEffectView",
         "buttonStyle(.glass", "NSVisualEffectView", "CIFilter", ".blur(radius:",
     ]
 

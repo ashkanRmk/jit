@@ -4,7 +4,7 @@ import GitCore
 
 /// A checkout's folder and branch share two lines, so either remains readable in a narrow sidebar.
 @MainActor
-final class WorktreeNavigatorCell: PixelAlignedTableCellView {
+final class WorktreeNavigatorCell: SidebarCellView {
     private let icon = PixelAlignedImageView()
     private let name = PixelAlignedLabel(labelWithString: "")
     private let detail = PixelAlignedLabel(labelWithString: "")
@@ -15,22 +15,22 @@ final class WorktreeNavigatorCell: PixelAlignedTableCellView {
             child.translatesAutoresizingMaskIntoConstraints = false
             addSubview(child)
         }
-        imageView = icon
-        textField = name
         name.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
         detail.font = TypeToken.caption.nsFont
-        detail.textColor = .secondaryLabelColor
+        paint(name, .textPrimary)
+        paint(detail, .textSecondary)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         detail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Space.s1),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Space.s1 + PixelGrid.tieBreak),
             icon.widthAnchor.constraint(equalToConstant: IconSize.md),
             icon.centerYAnchor.constraint(equalTo: name.centerYAnchor),
             name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Space.s3),
             name.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Space.s4),
             name.centerYAnchor.constraint(
-                equalTo: centerYAnchor, constant: -(TypeToken.caption.lineHeight + Space.s1) / 2),
+                equalTo: centerYAnchor,
+                constant: -(TypeToken.caption.lineHeight + Space.s1) / 2 + PixelGrid.tieBreak),
             detail.leadingAnchor.constraint(equalTo: name.leadingAnchor),
             detail.trailingAnchor.constraint(equalTo: name.trailingAnchor),
             detail.topAnchor.constraint(equalTo: name.bottomAnchor, constant: Space.s1),
@@ -51,7 +51,7 @@ final class WorktreeNavigatorCell: PixelAlignedTableCellView {
         icon.image = NSImage(
             systemSymbolName: worktree.locked != nil ? "lock" : (current ? "folder.fill" : "folder"),
             accessibilityDescription: nil)
-        icon.contentTintColor = current ? .controlAccentColor : .secondaryLabelColor
+        paint(icon, color: current ? .controlAccentColor : ColorToken.textSecondary.nsColor)
         var tooltip = "\(worktree.path)\n\(worktree.branchLabel)"
         if let reason = worktree.locked { tooltip += "\nLocked: \(reason)" }
         if let reason = worktree.prunable { tooltip += "\nMissing: \(reason)" }

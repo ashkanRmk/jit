@@ -3,15 +3,11 @@ import DesignSystem
 import Services
 import SwiftUI
 
-/// The tab strip (design §3.1): glass rounded-rectangle tabs inside one glass container, hosted in an unbordered
-/// toolbar item. Observes the tab list and selection only; each `TabItemView` observes its own tab.
+/// The tab strip (design §3.1): flat tabs as high as the toolbar, hosted in an unbordered toolbar item.
+/// Observes the tab list and selection only; each `TabItemView` observes its own tab.
 struct TabStripView: View {
     let model: AppModel
-    @Namespace private var glassNamespace
     @State private var drag: DragState?
-    /// The tab count the strip last settled on. While it differs from the model's (a tab was just closed or
-    /// opened), nothing animates: the closed tab's glass used to slide behind its neighbour before vanishing.
-    @State private var settledCount = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct DragState: Equatable {
@@ -28,10 +24,9 @@ struct TabStripView: View {
             let layout = TabOrdering.layout(count: tabs.count, available: available)
             HStack(spacing: TabMetrics.spacing) {
                 if layout.overflows {
-                    // The glass container lives inside the scrolling content so glass is clipped with it.
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal) {
-                            GlassTabStrip { row(tabs, layout: layout) }
+                            row(tabs, layout: layout)
                         }
                         .scrollIndicators(.never)
                         .scrollEdgeEffectStyle(.soft, for: .horizontal)
@@ -46,9 +41,9 @@ struct TabStripView: View {
                         .onAppear { model.activeTabID.map { proxy.scrollTo($0) } }
                     }
                 } else {
-                    GlassTabStrip { row(tabs, layout: layout) }
+                    row(tabs, layout: layout)
                 }
-                GlassTabStrip { NewTabButton { model.newTab() } }
+                NewTabButton { model.newTab() }
                 // Empty toolbar space keeps dragging the window and zooming on double-click.
                 WindowDragArea()
             }
@@ -64,7 +59,7 @@ struct TabStripView: View {
             ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                 TabItemView(
                     tab: tab, index: index, count: tabs.count, isSelected: tab.id == model.activeTabID,
-                    width: layout.tabWidth, namespace: glassNamespace,
+                    isLifted: drag?.id == tab.id, width: layout.tabWidth,
                     select: { model.select(tab.id) },
                     close: { model.closeTab(tab.id) },
                     move: { offset in model.moveTab(tab.id, by: offset) }
@@ -78,14 +73,8 @@ struct TabStripView: View {
             }
         }
         .animation(reduceMotion ? nil : MotionToken.select.animation, value: drag?.destination)
-        // Glass morph on selection only with motion; Reduce Motion switches instantly (no morph). Closing or
-        // opening a tab also changes the selection, but the row is laid out anew then: no morph either.
-        .animation(
-            reduceMotion || tabs.count != settledCount ? nil : MotionToken.glassMorph.animation,
-            value: model.activeTabID
-        )
+        // Opening and closing a tab lays the row out anew, at once.
         .transaction(value: tabs.count) { $0.animation = nil }
-        .onChange(of: tabs.count, initial: true) { _, count in settledCount = count }
     }
 
     private func offset(for index: Int, tab: TabModel, layout: TabOrdering.Layout) -> CGFloat {
@@ -134,12 +123,13 @@ struct TabItemView: View {
     let index: Int
     let count: Int
     let isSelected: Bool
+    let isLifted: Bool
     let width: CGFloat
-    let namespace: Namespace.ID
     let select: () -> Void
     let close: () -> Void
     let move: (Int) -> Void
     @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: Space.s3) {
@@ -150,17 +140,17 @@ struct TabItemView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            CloseTabButton(title: tab.title, isVisible: isHovered || isSelected, action: close)
+            CloseButton("Close \(tab.title)", help: "Close Tab (⌘W)", size: .small, action: close)
+                .opacity(isHovered || isSelected ? 1 : 0)
         }
-        .padding(.leading, TabMetrics.horizontalPadding + Space.s1)
-        .padding(.trailing, Space.s3)
-        .frame(width: width, height: TabMetrics.height)
-        .contentShape(TabMetrics.shape)
-        // Glass identity is the tab's position, not its UUID: SwiftUI keeps per-ID glass state for every ID it
-        // has seen, so UUIDs would grow it with every tab ever opened. Positions are bounded by the tab count
-        // and selection still morphs between positions.
-        .glassTab(isSelected: isSelected, isHovered: isHovered, id: index, in: namespace)
+        .padding(.leading, TabMetrics.horizontalPadding)
+        .padding(.trailing, Space.s4)
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .tabSurface(isSelected: isSelected, isHovered: isHovered, isLifted: isLifted)
         .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : MotionToken.hover.animation, value: isHovered)
         .help(tab.tooltip)
         .overlay(MiddleClickCatcher(action: close))
         .accessibilityElement(children: .combine)
@@ -173,45 +163,24 @@ struct TabItemView: View {
     }
 }
 
-private struct CloseTabButton: View {
-    let title: String
-    let isVisible: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .symbolSize(IconSize.sm - 3, weight: .semibold)
-                .foregroundStyle(.secondary)
-                .frame(width: TabMetrics.closeButton, height: TabMetrics.closeButton)
-                .background(isHovered ? ColorToken.statePressed.color : .clear, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .opacity(isVisible ? 1 : 0)
-        .onHover { isHovered = $0 }
-        .help("Close Tab (⌘W)")
-        .accessibilityLabel("Close \(title)")
-    }
-}
-
 private struct NewTabButton: View {
     let action: () -> Void
     @State private var isHovered = false
-    @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
                 .symbolSize(IconSize.sm, weight: .medium)
-                .foregroundStyle(.secondary)
-                .frame(width: TabMetrics.newTabButton, height: TabMetrics.height)
-                .contentShape(TabMetrics.shape)
+                .foregroundStyle(isHovered ? .primary : .secondary)
+                .frame(width: TabMetrics.newTabButton)
+                .frame(maxHeight: .infinity)
+                .background(isHovered ? ColorToken.stateHover.color : .clear)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassTab(isSelected: false, isHovered: isHovered, id: "new-tab", in: namespace)
         .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : MotionToken.hover.animation, value: isHovered)
         .help("New Tab (⌥⌘N)")
         .accessibilityLabel("New Tab")
     }

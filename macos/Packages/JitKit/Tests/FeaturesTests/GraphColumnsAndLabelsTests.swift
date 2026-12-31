@@ -66,6 +66,19 @@ import Testing
         #expect(GraphColumnLayout(json: layout.json).widths[.graph] == 132)
     }
 
+    /// Up to 0.1.9 a zoom change saved the table's rounded widths as if the user had chosen them.
+    @Test func widthsThatCameFromTheZoomAreForgotten() {
+        func widths(_ version: Double, _ saved: [String: JSONValue]) -> [GraphColumnLayout.Column: CGFloat] {
+            GraphColumnLayout(json: .object(["version": .number(version), "widths": .object(saved)])).widths
+        }
+        let saved: [String: JSONValue] = [
+            "refs": .number(144.667), "author": .number(151), "graph": .number(82.4), "sha": .number(98.5),
+            "date": .number(140),
+        ]
+        #expect(widths(2, saved) == [.sha: 98.5, .date: 140])
+        #expect(widths(3, saved).count == 5)
+    }
+
     @Test func timeBucketsGroupByHourDayWeekThenMonth() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let month = DateFormatter()

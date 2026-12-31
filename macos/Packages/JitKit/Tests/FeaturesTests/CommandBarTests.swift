@@ -43,6 +43,24 @@ import Testing
             result == CommandBarLayout(showsLabels: false, visible: [.location, .changes, .terminal], overflow: []))
     }
 
+    @Test func itemsMoveCloserBeforeLabelsDrop() {
+        let groups: [CommandBarGroup] = [.location, .changes, .terminal]
+        let widths = Self.widths.mapValues {
+            Width(labelled: $0.labelled, tight: $0.labelled - 20, iconOnly: $0.iconOnly)
+        }
+        func make(_ available: CGFloat, labels: Bool = true) -> CommandBarLayout {
+            CommandBarLayout.make(
+                available: available, groups: groups, widths: widths, spacing: 10, tightSpacing: 2,
+                overflowButton: 30, labelsAllowed: labels)
+        }
+        // Labelled: 430. Tight: 180+90+80 + 2×2 = 354.
+        #expect(make(430) == CommandBarLayout(showsLabels: true, visible: groups, overflow: []))
+        #expect(make(429) == CommandBarLayout(showsLabels: true, isTight: true, visible: groups, overflow: []))
+        #expect(make(354).isTight)
+        #expect(make(353) == CommandBarLayout(showsLabels: false, visible: groups, overflow: []))
+        #expect(!make(400, labels: false).isTight)
+    }
+
     @Test func showLabelsOffForcesIconOnly() {
         let result = layout(1000, [.location, .terminal], labels: false)
         #expect(!result.showsLabels)

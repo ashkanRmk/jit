@@ -231,9 +231,6 @@ public final class BlameViewController: NSViewController {
     public override func loadView() {
         let root = NSView()
         scrollView.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.hasVerticalScroller = true
-        scrollView.hasHorizontalScroller = true
-        scrollView.autohidesScrollers = true
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: DiffChromeView.height, left: 0, bottom: 0, right: 0)
         scrollView.documentView = codeView
@@ -297,7 +294,7 @@ public final class BlameViewController: NSViewController {
         NSRect(x: rect.maxX - 4, y: rect.minY, width: 3, height: rect.height).fill()
         guard model.startsBlock(row) else { return }
         ColorToken.borderSubtle.nsColor.setFill()
-        NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: Border.hairline).fill()
+        NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: codeView.pixelAligned(Border.hairline)).fill()
         let font = TypeToken.caption.nsFont
         let baseline = rect.minY + (rect.height - font.pointSize) / 2 - 1
         if commit.isUncommitted {

@@ -216,7 +216,7 @@ struct CommitComposerView: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
             ComposerField(isFocused: focus == .summary, warning: model.summaryWarning) {
-                TextField("Summary", text: $model.summary)
+                TextField("Summary", text: $model.summary, prompt: .prompt("Summary"))
                     .textFieldStyle(.plain)
                     .scaledFont(TypeToken.headline.font)
                     .focused($focus, equals: .summary)
@@ -228,7 +228,7 @@ struct CommitComposerView: View {
                     spoken: "\(model.summary.count) of \(CommitMessageCheck.lineLimit) characters")
             }
             ComposerField(isFocused: focus == .details, warning: model.detailsWarning) {
-                TextField("Description", text: $model.details, axis: .vertical)
+                TextField("Description", text: $model.details, prompt: .prompt("Description"), axis: .vertical)
                     .lineLimit(4...10)
                     .textFieldStyle(.plain)
                     .scaledFont(TypeToken.body.font)
@@ -374,10 +374,8 @@ private struct ComposerField<Field: View, Footer: View>: View {
         .padding(.horizontal, Space.s5)
         .padding(.vertical, Space.s4)
         .background(ColorToken.surfaceRaised.color, in: shape)
-        .overlay(
-            shape.strokeBorder(
-                isFocused ? Selection.edge : ColorToken.borderSubtle.color,
-                lineWidth: isFocused ? Border.emphasis : Border.hairline))
+        .hairlineBorder(isFocused ? .clear : ColorToken.borderSubtle.color, in: shape)
+        .overlay(shape.strokeBorder(isFocused ? Selection.edge : .clear, lineWidth: Border.emphasis))
     }
 }
 

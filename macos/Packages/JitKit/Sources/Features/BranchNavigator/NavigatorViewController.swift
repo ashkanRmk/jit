@@ -30,8 +30,7 @@ final class NavigatorViewController: NSViewController {
     private var tagPopover: NSPopover?
     private var tagDetailsModel: TagDetailsModel?
     private let outline = NavigatorOutlineView()
-    private let filterField = NSSearchField()
-    private lazy var filterHost = WorkspaceSearchFieldHost(filterField)
+    private let filter = SidebarFilter()
     private var roots: [NavigatorNode] = []
     private var refs: RefSnapshot?
     private var stashes: [StashEntry]?
@@ -71,12 +70,10 @@ final class NavigatorViewController: NSViewController {
 
     override func loadView() {
         let root = NSView()
-        filterField.placeholderString = "Filter branches, tags and worktrees"
+        filter.onChange = { [weak self] in self?.filterChanged() }
+        let filterHost = WorkspaceHostingView(rootView: SidebarFilterField(filter: filter))
         filterHost.translatesAutoresizingMaskIntoConstraints = false
-        filterField.target = self
-        filterField.action = #selector(filterChanged)
-        filterField.sendsSearchStringImmediately = true
-        filterField.setAccessibilityLabel("Filter branches, tags and worktrees")
+        filterHost.providesIntrinsicWidth = false
 
         outline.style = .sourceList
         outline.headerView = nil
@@ -113,14 +110,8 @@ final class NavigatorViewController: NSViewController {
         footer.safeAreaRegions = []
         root.addSubview(footer)
         profileAnchor = footer
-        // Keep the logotype beside the filter, inside the sidebar's zoomed content area.
-        let logotype = WorkspaceHostingView(rootView: JitLogotype(height: SidebarMetrics.logotypeHeight))
-        logotype.translatesAutoresizingMaskIntoConstraints = false
-        logotype.sizingOptions = [.intrinsicContentSize]
-        logotype.safeAreaRegions = []
-        root.addSubview(logotype)
         var filterTop = filterHost.topAnchor.constraint(
-            equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Space.s4)
+            equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Space.s4 + PixelGrid.tieBreak)
         if let graph {
             let header = WorkspaceHostingView(rootView: SidebarBranchHeader(source: .init(graph)))
             header.translatesAutoresizingMaskIntoConstraints = false
@@ -129,14 +120,13 @@ final class NavigatorViewController: NSViewController {
             header.safeAreaRegions = []
             root.addSubview(header)
             NSLayoutConstraint.activate([
-                header.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Space.s3),
+                header.topAnchor.constraint(
+                    equalTo: root.safeAreaLayoutGuide.topAnchor, constant: Space.s3 + PixelGrid.tieBreak),
                 header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             ])
             filterTop = filterHost.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Space.s4)
         }
-        let scrollTop = scroll.topAnchor.constraint(equalTo: filterHost.bottomAnchor, constant: Space.s4)
-        scrollTop.priority = .defaultHigh
         NSLayoutConstraint.activate([
             filterTop,
             footer.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -144,12 +134,8 @@ final class NavigatorViewController: NSViewController {
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             footer.heightAnchor.constraint(equalToConstant: SidebarMetrics.footerHeight),
             filterHost.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Space.s5),
-            filterHost.trailingAnchor.constraint(equalTo: logotype.leadingAnchor, constant: -Space.s3),
-            logotype.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Space.s5),
-            logotype.centerYAnchor.constraint(equalTo: filterHost.centerYAnchor),
-            scroll.topAnchor.constraint(greaterThanOrEqualTo: logotype.bottomAnchor, constant: Space.s4),
-            scroll.topAnchor.constraint(greaterThanOrEqualTo: filterHost.bottomAnchor, constant: Space.s4),
-            scrollTop,
+            filterHost.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Space.s5),
+            scroll.topAnchor.constraint(equalTo: filterHost.bottomAnchor, constant: Space.s4),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: footer.topAnchor),
@@ -187,8 +173,8 @@ final class NavigatorViewController: NSViewController {
         rebuild()
     }
 
-    @objc private func filterChanged() {
-        let filter = filterField.stringValue
+    private func filterChanged() {
+        let filter = filter.text
         if !filter.isEmpty, savedExpansion == nil { savedExpansion = expanded }
         rebuild()
         if filter.isEmpty, let saved = savedExpansion {
@@ -199,12 +185,12 @@ final class NavigatorViewController: NSViewController {
     }
 
     func focusFilter() {
-        view.window?.makeFirstResponder(filterField)
+        filter.focus()
     }
 
     private func rebuild() {
         guard let refs else { return }
-        let filter = filterField.stringValue
+        let filter = filter.text
         roots = NavigatorTreeBuilder.build(
             refs, filter: filter, stashes: stashes, worktrees: worktrees, currentPath: tab.path,
             worktreeError: worktreeError)
@@ -243,17 +229,14 @@ final class NavigatorViewController: NSViewController {
     }
 
     private func persistExpansion() {
-        guard !isRestoringExpansion, filterField.stringValue.isEmpty else { return }
+        guard !isRestoringExpansion, filter.text.isEmpty else { return }
         tab.ui[Self.expandedKey] = .array(expanded.sorted().map(JSONValue.string))
         model.scheduleSave()
     }
 
     /// Reveals and selects a ref's row (graph label ▸ Show in Navigator).
     func reveal(fullName: String) {
-        if !filterField.stringValue.isEmpty {
-            filterField.stringValue = ""
-            filterChanged()
-        }
+        filter.text = ""
         guard let node = allNodes().first(where: { $0.ref?.fullName == fullName }) else { return }
         var ancestors: [NavigatorNode] = []
         var current = outline.parent(forItem: node) as? NavigatorNode
@@ -418,7 +401,7 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
 
     func outlineViewItemDidExpand(_ notification: Notification) {
         guard let node = notification.userInfo?["NSObject"] as? NavigatorNode else { return }
-        if !isRestoringExpansion, filterField.stringValue.isEmpty {
+        if !isRestoringExpansion, filter.text.isEmpty {
             expanded.insert(node.id)
             persistExpansion()
         }
@@ -426,7 +409,7 @@ extension NavigatorViewController: NSOutlineViewDataSource, NSOutlineViewDelegat
 
     func outlineViewItemDidCollapse(_ notification: Notification) {
         guard let node = notification.userInfo?["NSObject"] as? NavigatorNode else { return }
-        if !isRestoringExpansion, filterField.stringValue.isEmpty {
+        if !isRestoringExpansion, filter.text.isEmpty {
             expanded.remove(node.id)
             persistExpansion()
         }
@@ -672,12 +655,14 @@ final class NavigatorOutlineView: NSOutlineView {
             rect.size.height -= Self.sectionGap
             rect = pixelAligned(rect.insetBy(dx: Space.s3, dy: 0))
             if rect.intersects(clipRect) {
-                let path = NSBezierPath(roundedRect: rect, xRadius: Radius.md, yRadius: Radius.md)
+                let line = pixelAligned(Border.hairline)
                 fill.setFill()
-                path.fill()
+                NSBezierPath(roundedRect: rect, xRadius: Radius.md, yRadius: Radius.md).fill()
                 stroke.setStroke()
-                path.lineWidth = Border.hairline
-                path.stroke()
+                let border = NSBezierPath(
+                    roundedRect: rect.insetBy(dx: line / 2, dy: line / 2), xRadius: Radius.md, yRadius: Radius.md)
+                border.lineWidth = line
+                border.stroke()
             }
             row = last + 1
         }
@@ -689,9 +674,27 @@ final class NavigatorOutlineView: NSOutlineView {
         needsDisplay = true
     }
 
-    /// The show / hide button of a row, on whole device pixels like the row's cell.
+    /// Jit's own show / hide buttons in place of the outline's, which starts between two pixels.
+    override func makeView(withIdentifier identifier: NSUserInterfaceItemIdentifier, owner: Any?) -> NSView? {
+        let view = super.makeView(withIdentifier: identifier, owner: owner)
+        guard [NSOutlineView.disclosureButtonIdentifier, NSOutlineView.showHideButtonIdentifier].contains(identifier),
+            let system = view as? NSButton, !(system is PixelAlignedDisclosureButton)
+        else { return view }
+        let button = PixelAlignedDisclosureButton()
+        button.identifier = identifier
+        button.target = system.target
+        button.action = system.action
+        button.autoresizingMask = system.autoresizingMask
+        return button
+    }
+
+    /// The show / hide button of a row, a whole number of device pixels into the row. A new row is not in the window
+    /// yet and stands where the table asked for it; then it moves to the nearest pixel, and the button with it.
+    /// (Moving the button itself makes the outline place it again: a layout loop.)
     override func frameOfOutlineCell(atRow row: Int) -> NSRect {
-        pixelAligned(super.frameOfOutlineCell(atRow: row))
+        let origin = (rowView(atRow: row, makeIfNecessary: false)?.frame ?? rect(ofRow: row)).origin
+        return pixelAligned(super.frameOfOutlineCell(atRow: row).offsetBy(dx: -origin.x, dy: -origin.y))
+            .offsetBy(dx: origin.x, dy: origin.y)
     }
 
     override func viewDidMoveToWindow() {
@@ -731,8 +734,36 @@ extension NavigatorOutlineView: WorkspaceZoomAware {
     func canvasZoomDidChange() { pixelGridDidChange() }
 }
 
+/// A sidebar row that colors its own labels and symbols, white on the accent-colored selection.
+///
+/// The outline would do that for the cell's `textField` and `imageView`, in system colors meant to be blended with the
+/// glass (see `PixelAlignedLabel`): without the blending its section titles are hardly visible.
+class SidebarCellView: PixelAlignedTableCellView {
+    private var colors: [ObjectIdentifier: (view: NSView, color: NSColor)] = [:]
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { if oldValue != backgroundStyle { colors.values.forEach(apply) } }
+    }
+
+    func paint(_ view: NSView, _ token: ColorToken) { paint(view, color: token.nsColor) }
+
+    func paint(_ view: NSView, color: NSColor) {
+        colors[ObjectIdentifier(view)] = (view, color)
+        apply(view, color)
+    }
+
+    private func apply(_ view: NSView, _ color: NSColor) {
+        let shown = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : color
+        (view as? NSTextField)?.textColor = shown
+        (view as? NSImageView)?.contentTintColor = shown
+        for case let button as PixelAlignedSymbolButton in subviews {
+            button.isOnSelection = backgroundStyle == .emphasized
+        }
+    }
+}
+
 /// Glyph, name, and trailing tracking info.
-final class NavigatorCellView: PixelAlignedTableCellView {
+final class NavigatorCellView: SidebarCellView {
     private let icon = PixelAlignedImageView()
     private let addTag = PixelAlignedSymbolButton()
     private var createTag: (() -> Void)?
@@ -741,7 +772,8 @@ final class NavigatorCellView: PixelAlignedTableCellView {
     private let dot = NSView()
     private let pin = PixelAlignedImageView()
     /// Section titles sit in their container, below the gap at the top of a section row.
-    private lazy var sectionOffset = title.centerYAnchor.constraint(equalTo: centerYAnchor)
+    private lazy var sectionOffset = title.centerYAnchor.constraint(
+        equalTo: centerYAnchor, constant: PixelGrid.tieBreak)
     /// Section rows keep clear of the system's show / hide chevron at their trailing edge.
     private lazy var badgeTrailing = badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Space.s4)
 
@@ -755,7 +787,7 @@ final class NavigatorCellView: PixelAlignedTableCellView {
     init() {
         super.init(frame: .zero)
         pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: nil)
-        pin.contentTintColor = .tertiaryLabelColor
+        paint(pin, .textTertiary)
         pin.symbolConfiguration = .init(pointSize: 9, weight: .medium)
         addTag.symbolImage = NSImage(systemSymbolName: "plus", accessibilityDescription: "Create tag at HEAD")
         addTag.target = self
@@ -767,8 +799,6 @@ final class NavigatorCellView: PixelAlignedTableCellView {
             addSubview(view)
         }
         addSubview(addTag)  // Placed by `layout()`.
-        imageView = icon
-        textField = title
         title.lineBreakMode = .byTruncatingMiddle
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         badge.font = TypeToken.caption.nsFont
@@ -777,17 +807,17 @@ final class NavigatorCellView: PixelAlignedTableCellView {
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 3
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Space.s1),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Space.s1 + PixelGrid.tieBreak),
             icon.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             sectionOffset,
             icon.widthAnchor.constraint(equalToConstant: IconSize.md),
             title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Space.s3),
             titleToDot,
-            dot.centerYAnchor.constraint(equalTo: centerYAnchor),
+            dot.centerYAnchor.constraint(equalTo: centerYAnchor, constant: PixelGrid.tieBreak),
             dot.widthAnchor.constraint(equalToConstant: 6),
             dot.heightAnchor.constraint(equalToConstant: 6),
             pinToDot,
-            pin.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pin.centerYAnchor.constraint(equalTo: centerYAnchor, constant: PixelGrid.tieBreak),
             badgeToPin,
             badgeTrailing,
             badge.centerYAnchor.constraint(equalTo: title.centerYAnchor),
@@ -865,24 +895,26 @@ final class NavigatorCellView: PixelAlignedTableCellView {
         addTag.toolTip = actionLabel
         addTag.setAccessibilityLabel(actionLabel)
         title.font = GraphTypography.sidebar
-        title.textColor = .labelColor
+        paint(title, .textPrimary)
+        paint(icon, .textSecondary)
         badge.stringValue = ""
-        badge.textColor = .secondaryLabelColor
+        paint(badge, .textSecondary)
         dot.isHidden = true
         pin.isHidden = true
         icon.isHidden = false
         toolTip = nil
         if case .section = node.kind {
             badgeTrailing.constant = -(Space.s4 + IconSize.md + (addTag.isHidden ? 0 : IconSize.md + Space.s4))
-            sectionOffset.constant = NavigatorOutlineView.sectionGap / 2
+            sectionOffset.constant = NavigatorOutlineView.sectionGap / 2 + PixelGrid.tieBreak
         } else {
             badgeTrailing.constant = -(Space.s4 + (addTag.isHidden ? 0 : IconSize.md * 2 + Space.s2 + Space.s3))
-            sectionOffset.constant = 0
+            sectionOffset.constant = PixelGrid.tieBreak
         }
         switch node.kind {
         case .section(let section):
             title.stringValue = section.rawValue
             title.font = GraphTypography.sidebarSection
+            paint(title, .textSecondary)
             badge.stringValue = node.refCount > 0 ? "\(node.refCount)" : ""
             icon.image = NSImage(systemSymbolName: section.symbolName, accessibilityDescription: nil)
             setAccessibilityLabel("\(section.rawValue), \(node.refCount) items")
@@ -909,7 +941,7 @@ final class NavigatorCellView: PixelAlignedTableCellView {
             setAccessibilityLabel("Stash \(entry.message), \(entry.name), \(badge.stringValue)")
         case .note(let text):
             title.stringValue = text
-            title.textColor = .tertiaryLabelColor
+            paint(title, .textTertiary)
             icon.isHidden = true
             setAccessibilityLabel(text)
         case .ref(let ref):
@@ -936,7 +968,7 @@ final class NavigatorCellView: PixelAlignedTableCellView {
             }
             if ref.upstreamGone {
                 badge.stringValue = "upstream gone"
-                badge.textColor = ColorToken.statusWarning.nsColor
+                paint(badge, .statusWarning)
                 spoken += ", upstream gone"
             } else if ref.ahead + ref.behind > 0 {
                 badge.stringValue = "↑\(ref.ahead) ↓\(ref.behind)"
@@ -948,7 +980,6 @@ final class NavigatorCellView: PixelAlignedTableCellView {
             }
             setAccessibilityLabel(spoken)
         }
-        icon.contentTintColor = .secondaryLabelColor
     }
 }
 
