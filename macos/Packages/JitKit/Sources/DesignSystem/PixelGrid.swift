@@ -82,9 +82,13 @@ open class PixelAlignedLabel: NSTextField {
 
     /// The text's width, plus what Auto Layout may take away when it rounds both edges of the label to device
     /// pixels: a label narrower than its text by any fraction shows an ellipsis ("L…al").
+    ///
+    /// And its height in whole device pixels. AppKit rounds that up where the label is in the window, so rounding
+    /// noise there can make it a pixel higher than a text that needs no rounding.
     open override var intrinsicContentSize: NSSize {
         var size = super.intrinsicContentSize
         let scale = devicePixelsPerPoint
+        if let text = cell?.cellSize.height, abs(size.height - 1 / scale - text) < 0.01 { size.height = text }
         guard size.width > 0, scale != scale.rounded() else { return size }
         size.width = ((size.width * scale - 0.01).rounded(.up) + 1) / scale
         return size

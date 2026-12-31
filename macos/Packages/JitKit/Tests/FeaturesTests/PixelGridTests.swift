@@ -77,6 +77,38 @@ import Testing
         }
     }
 
+    /// AppKit rounds a label's height up to device pixels in the window's coordinates. At a few places rounding noise
+    /// made that a pixel more, so a sidebar title was higher after zooming out than after zooming in.
+    @Test func aLabelIsAsHighAtEveryPlace() {
+        _ = NSApplication.shared
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let viewport = WorkspaceZoomView()
+        viewport.documentView = content
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless, backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = viewport
+        defer { window.close() }
+        // A text whose height is a whole number of points: nothing to round at 100 %.
+        let label = PixelAlignedLabel(labelWithString: "Local")
+        label.font = GraphTypography.sidebarSection
+        content.addSubview(label)
+        for level in PreferencesStore.ZoomLevel.allCases + [.percent100] {
+            viewport.magnification = CGFloat(level.factor)
+            var heights: Set<CGFloat> = []
+            for step in 0..<400 {
+                // Places the zoom leads to: whole pixels of another level.
+                let y = CGFloat(step) * 1.7 / 1.1
+                content.setFrameSize(NSSize(width: 1500, height: 622 / CGFloat(level.factor) + y))
+                label.setFrameOrigin(NSPoint(x: 40, y: y))
+                label.invalidateIntrinsicContentSize()
+                heights.insert((label.intrinsicContentSize.height * 100).rounded() / 100)
+            }
+            #expect(heights.count == 1, "\(Int(level.factor * 100)) %: \(heights.sorted())")
+        }
+    }
+
     @Test func sidebarAndGraphRowsSitOnDevicePixelsAtEveryZoom() async throws {
         _ = NSApplication.shared
         let sandbox = try GitSandbox()
@@ -91,7 +123,7 @@ import Testing
         let controller = MainWindowController(model: model)
         controller.showWindow(nil)
         defer { controller.close() }
-        model.setForeground(true)
+        model.stayInForeground()
         model.open(URL(fileURLWithPath: repo.path))
         await model.settleOpen()
         #expect(await ClosedTabDeallocatesTests.waitUntil { controller.activeGraph?.selectedOID != nil })
