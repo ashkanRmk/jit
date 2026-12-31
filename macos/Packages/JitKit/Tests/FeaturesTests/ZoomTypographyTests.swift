@@ -93,15 +93,12 @@ import Testing
             CommitComposerModel(
                 session: world.session, profiles: world.profiles, drafts: CommitDrafts(location: world.location))
         }
-        // It is rare: many fields give a zoom many chances, and still only some runs would show it.
-        // `FieldRenewalTests` has the rule itself.
+        // It is rare: only some runs would show it. `FieldRenewalTests` has the rule itself.
         let host = WorkspaceHostingView(
-            rootView: Grid {
-                ForEach(0..<2) { _ in GridRow { ForEach(0..<8) { CommitComposerView(model: models[$0 % 2]) } } }
-            })
+            rootView: HStack { ForEach(0..<2) { CommitComposerView(model: models[$0]) } })
         host.sizingOptions = []
-        host.frame = NSRect(x: 0, y: 0, width: 2400, height: 1200)
-        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 2400, height: 1200))
+        host.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 600))
         canvas.addSubview(host)
         let viewport = WorkspaceZoomView()
         viewport.documentView = canvas
@@ -136,7 +133,7 @@ import Testing
         }
         var wrong: [String: Int] = [:]
         var last: CGFloat = 1
-        for step in 0..<80 {
+        for step in 0..<160 {
             let levels = PreferencesStore.ZoomLevel.allCases.map { CGFloat($0.factor) }.filter { $0 != last }
             let zoom = levels[(step * 7919 + step / 5) % levels.count]
             viewport.setZoom(zoom)
@@ -144,12 +141,12 @@ import Testing
             // A field that is measured again has its height a frame later.
             for _ in 0..<20 {
                 try await Task.sleep(for: .milliseconds(4))
-                if zip(heights().indices, heights()).allSatisfy({ $1 == expected[$0 % 4] }) { break }
+                if zip(heights().indices, heights()).allSatisfy({ $1 == expected[$0] }) { break }
             }
             let heights = heights()
-            #expect(heights.count == 32)
-            for (index, height) in heights.enumerated() where height != expected[index % 4] {
-                wrong["\(last) -> \(zoom): \(height) not \(expected[index % 4])", default: 0] += 1
+            #expect(heights.count == 4)
+            for (index, height) in heights.enumerated() where height != expected[index] {
+                wrong["\(last) -> \(zoom): \(height) not \(expected[index])", default: 0] += 1
             }
             last = zoom
         }

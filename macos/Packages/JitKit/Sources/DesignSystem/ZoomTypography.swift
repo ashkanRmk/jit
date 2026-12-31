@@ -106,7 +106,7 @@ private struct ZoomFontModifier: ViewModifier {
         let pixels = displayScale / scale
         ZoomFontLayout(scale: scale, wholePointWidth: isControlLabel, offset: scale == 1 ? .zero : pixelOffset) {
             content
-                .font(font.scaled(by: zoom * renewal.factor(at: zoom)))
+                .font(renewal.font(at: zoom, in: fonts).map { Font($0) } ?? font.scaled(by: zoom))
                 .environment(\.isInsideZoomFontLayout, true)
                 // The workspace rounds layout to zoomed pixels (`displayScale` × zoom). Inside the inverse
                 // transform one point is one display point again, so text measures against real pixels.
@@ -124,7 +124,7 @@ private struct ZoomFontModifier: ViewModifier {
         } action: { position in
             let isRenewed =
                 if let size = position.fieldSize, let field {
-                    renewal.renew(size: size, field: field, font: zoomedFont, zoom: zoom)
+                    renewal.renew(size: size, field: field, font: zoomedFont, zoom: zoom, in: fonts)
                 } else { false }
             guard isRenewed || position.offset != pixelOffset else { return }
             pixelOffset = position.offset
@@ -133,7 +133,11 @@ private struct ZoomFontModifier: ViewModifier {
             Task { @MainActor in checks += 1 }
         }
         // A field may have the height of the last zoom, and the report of that may be the one SwiftUI drops.
-        .onChange(of: zoom) { if field != nil { Task { @MainActor in checks += 1 } } }
+        .onChange(of: zoom) {
+            guard field != nil else { return }
+            renewal.startOver()
+            Task { @MainActor in checks += 1 }
+        }
     }
 
     private var zoomedFont: NSFont { font.scaled(by: zoom).resolve(in: fonts).ctFont as NSFont }
@@ -143,23 +147,49 @@ private struct ZoomFontModifier: ViewModifier {
 ///
 /// SwiftUI remembers the line height of a font under the address of a temporary font object. When the next font lands
 /// at the same address, the field gets the old height without being measured: one zoom step in about seventy
-/// left a filter field at 17 points instead of 23, with its text cut off. The right height is known, and a font whose
-/// size differs by less than anyone can see is measured anew.
+/// left a filter field at 17 points instead of 23, with its text cut off. The right height is known, and the field gets
+/// a font of ours. Ours are kept, so each has an address of its own.
 struct FieldRenewal {
     /// In practice the first one is right. The limit is for a field that is higher for a reason of its own.
     private static let limit = 8
-    private var zoom: CGFloat = 1
-    private var renewals = 0
+    /// What the fonts were made for.
+    private struct Purpose: Equatable {
+        let zoom: CGFloat
+        let context: Font.Context?
+    }
+    private var purpose: Purpose?
+    private var fonts: [NSFont] = []
+    /// Since the height was right, or the zoom changed.
+    private var tries = 0
 
-    func factor(at zoom: CGFloat) -> CGFloat { zoom == self.zoom ? 1 + CGFloat(renewals) / 4_194_304 : 1 }
+    /// The font to use instead of SwiftUI's.
+    func font(at zoom: CGFloat, in context: Font.Context?) -> NSFont? {
+        purpose == Purpose(zoom: zoom, context: context) ? fonts.last : nil
+    }
 
     /// - Returns: Whether the field gets a new font, and its height has to be looked at again.
-    @MainActor mutating func renew(size: CGSize, field: Field, font: NSFont, zoom: CGFloat) -> Bool {
-        if field.fits(size, font: font) { return false }
-        if zoom != self.zoom { self = FieldRenewal(zoom: zoom) }
-        guard renewals < Self.limit else { return false }
-        renewals += 1
+    @MainActor mutating func renew(
+        size: CGSize, field: Field, font: NSFont, zoom: CGFloat, in context: Font.Context?
+    ) -> Bool {
+        if field.fits(size, font: font) {
+            startOver()
+            return false
+        }
+        let purpose = Purpose(zoom: zoom, context: context)
+        if purpose != self.purpose { self = FieldRenewal(purpose: purpose) }
+        guard tries < Self.limit else { return false }
+        tries += 1
+        // For the same size the system could hand out the same font again. No one can see the difference.
+        fonts.append(font.withSize(font.pointSize * (1 + CGFloat(tries) / 4_194_304)))
         return true
+    }
+
+    /// The zoom changed: a level that was given up gets another chance.
+    mutating func startOver() {
+        guard tries > 0 else { return }
+        tries = 0
+        // The last one is in use.
+        fonts.removeFirst(fonts.count - 1)
     }
 
     /// What decides how high a text field is.

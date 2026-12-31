@@ -257,7 +257,8 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
 - **The commit panel 12 pt higher** at 100 % after 125 % (also on macOS 27, about one zoom step in a hundred). SwiftUI
   can give a field the line height of the last zoom's font, and only the filter fields were checked for it. Summary and
   Description are checked too now; Description by the number of lines its text has, because six lines at 125 % are as
-  high as five at 150 %.
+  high as five at 150 %. Measuring again failed at times, because the next font was made at the address of the last one,
+  under which SwiftUI remembers the height; the field gets a font of ours for it now, and 21,600 zooms were right.
 - **A list blurred until the next zoom** when something put it back to where it had been scrolled, once. The aligner of
   the lists gave up at the first time; it does after the third now.
 

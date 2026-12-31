@@ -42,25 +42,42 @@ import Testing
         #expect(fitting.count == 1 && (3...5).contains(fitting[0]), "\(fitting)")
     }
 
-    @Test func aRenewedFieldGetsAnotherFontOnlyAtThatZoom() {
-        var renewal = FieldRenewal()
-        let font = NSFont.systemFont(ofSize: 13)
-        #expect(renewal.factor(at: 1) == 1)
-        let isRenewed = renewal.renew(size: CGSize(width: 200, height: 19), field: Field(), font: font, zoom: 1)
-        #expect(isRenewed)
-        #expect(renewal.factor(at: 1) != 1 && abs(renewal.factor(at: 1) - 1) < 0.00001)
-        #expect(renewal.factor(at: 1.25) == 1)
-        let isRenewedAgain = renewal.renew(size: CGSize(width: 200, height: 16), field: Field(), font: font, zoom: 1)
-        #expect(!isRenewedAgain)
+    private func renew(_ renewal: inout FieldRenewal, height: CGFloat, zoom: CGFloat = 1) -> Bool {
+        renewal.renew(
+            size: CGSize(width: 200, height: height), field: Field(), font: .systemFont(ofSize: 13), zoom: zoom,
+            in: nil)
     }
 
-    /// A field that is higher for a reason of its own must not be measured for ever.
-    @Test func itGivesUp() {
+    @Test func aFieldGetsAnotherFontOnlyAtThatZoom() throws {
         var renewal = FieldRenewal()
-        let size = CGSize(width: 200, height: 40)
-        let tries = (0..<100).filter { _ in
-            renewal.renew(size: size, field: Field(), font: .systemFont(ofSize: 13), zoom: 1)
+        #expect(renewal.font(at: 1, in: nil) == nil)
+        let isRenewed = renew(&renewal, height: 19)
+        #expect(isRenewed)
+        let font = try #require(renewal.font(at: 1, in: nil))
+        #expect(abs(font.pointSize - 13) < 0.0001 && font.fontName == NSFont.systemFont(ofSize: 13).fontName)
+        #expect(renewal.font(at: 1.25, in: nil) == nil)
+        let isRenewedAgain = renew(&renewal, height: 16)
+        #expect(!isRenewedAgain)
+        #expect(renewal.font(at: 1, in: nil) === font, "It stays in use")
+    }
+
+    /// The height is remembered by the font's address: a font at the address of the last one changes nothing.
+    @Test func everyTryHasAFontOfItsOwn() throws {
+        var renewal = FieldRenewal()
+        var addresses: Set<ObjectIdentifier> = []
+        for _ in 0..<8 {
+            let isRenewed = renew(&renewal, height: 19)
+            #expect(isRenewed)
+            addresses.insert(ObjectIdentifier(try #require(renewal.font(at: 1, in: nil))))
         }
-        #expect(tries.count == 8)
+        #expect(addresses.count == 8)
+    }
+
+    /// A field that is higher for a reason of its own must not be measured for ever, but again after the next zoom.
+    @Test func itGivesUpUntilTheNextZoom() {
+        var renewal = FieldRenewal()
+        #expect((0..<100).map { _ in renew(&renewal, height: 40) }.count { $0 } == 8)
+        renewal.startOver()
+        #expect((0..<100).map { _ in renew(&renewal, height: 40) }.count { $0 } == 8)
     }
 }
