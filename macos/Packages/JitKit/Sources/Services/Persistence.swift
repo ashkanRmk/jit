@@ -13,17 +13,30 @@ public struct StoreLocation: Sendable {
         self.directory = directory
     }
 
-    /// The real location. `JIT_APP_SUPPORT=<dir>` (set by tests, screenshot and benchmark scripts)
-    /// points it elsewhere so they never touch the user's own state; release benchmarks need it too.
+    /// The user's own folder, for the app itself only. `JIT_APP_SUPPORT=<dir>` (screenshot and benchmark scripts)
+    /// points it elsewhere. Tests and command-line tools get a temporary folder of their own, so a store that was
+    /// given no location never writes into the user's state.
     public static func applicationSupport() -> StoreLocation {
-        if let override = ProcessInfo.processInfo.environment["JIT_APP_SUPPORT"], !override.isEmpty {
+        applicationSupport(environment: ProcessInfo.processInfo.environment, mainBundle: Bundle.main.bundleURL)
+    }
+
+    static func applicationSupport(environment: [String: String], mainBundle: URL) -> StoreLocation {
+        if let override = environment["JIT_APP_SUPPORT"], !override.isEmpty {
             return StoreLocation(directory: URL(fileURLWithPath: override, isDirectory: true))
+        }
+        // The app-level tests run inside the app; Xcode tells it so.
+        guard mainBundle.pathExtension == "app", !environment.keys.contains(where: { $0.hasPrefix("XCTest") }) else {
+            return ofThisProcess
         }
         let base =
             FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support", isDirectory: true)
         return StoreLocation(directory: base.appendingPathComponent("Jit", isDirectory: true))
     }
+
+    private static let ofThisProcess = StoreLocation(
+        directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("jit-state-\(UUID().uuidString)", isDirectory: true))
 
     public func url(_ fileName: String) -> URL { directory.appendingPathComponent(fileName) }
 

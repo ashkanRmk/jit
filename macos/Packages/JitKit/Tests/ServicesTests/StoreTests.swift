@@ -19,6 +19,29 @@ final class TempLocation: Sendable {
     var files: [String] { (try? FileManager.default.contentsOfDirectory(atPath: location.directory.path)) ?? [] }
 }
 
+/// Tests without a folder of their own used to leave their recovery files in the user's.
+@Suite struct ApplicationSupportTests {
+    static let usersOwn = URL.applicationSupportDirectory.appendingPathComponent("Jit", isDirectory: true).path
+
+    @Test func testsNeverUseTheUsersFolder() {
+        #expect(StoreLocation.applicationSupport().directory.path != Self.usersOwn)
+        #expect(StoreLocation.applicationSupport().directory == StoreLocation.applicationSupport().directory)
+    }
+
+    @Test func onlyTheAppItselfUsesTheUsersFolder() {
+        func folder(_ environment: [String: String], _ bundle: String) -> String {
+            StoreLocation.applicationSupport(environment: environment, mainBundle: URL(fileURLWithPath: bundle))
+                .directory.path
+        }
+        let app = "/Applications/Jit.app"
+        #expect(folder([:], app) == Self.usersOwn)
+        #expect(folder(["JIT_APP_SUPPORT": ""], "/private/var/folders/x/AppTranslocation/y/d/Jit.app") == Self.usersOwn)
+        #expect(folder(["JIT_APP_SUPPORT": "/tmp/state"], app) == "/tmp/state")
+        #expect(folder(["XCTestBundlePath": "PlugIns/JitAppTests.xctest"], app) != Self.usersOwn)
+        #expect(folder([:], "/usr/bin") != Self.usersOwn)
+    }
+}
+
 @MainActor @Suite struct SessionStoreTests {
     func sample() -> SessionState {
         let id = UUID()

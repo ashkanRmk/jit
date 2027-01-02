@@ -51,6 +51,12 @@ final class Harness {
 }
 
 @MainActor @Suite(.serialized) struct AppModelTests {
+    /// The app that hosts these tests has started like any other: with the user's own tabs, it would save over them.
+    @Test func testHostAppLeavesTheUsersStateAlone() {
+        let usersOwn = URL.applicationSupportDirectory.appendingPathComponent("Jit", isDirectory: true).path
+        #expect(StoreLocation.applicationSupport().directory.path != usersOwn)
+    }
+
     @Test func testLaunchWithoutSessionShowsNewTabPage() throws {
         let harness = try Harness()
         #expect(harness.model.tabs.count == 1)

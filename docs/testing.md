@@ -1,7 +1,8 @@
 # Testing
 
 How Jit is tested, and how to run, record and re-baseline each suite. Rules: real temporary Git repositories
-(`GitTestKit`), never mocked Git output; no skipped tests without a recorded reason.
+(`GitTestKit`), never mocked Git output; no skipped tests without a recorded reason. Only the app itself uses
+`~/Library/Application Support/Jit`: a test process without `JIT_APP_SUPPORT` gets a temporary folder.
 
 ## Suites
 
@@ -84,8 +85,8 @@ pointer is each time it has drawn, so a test that sends hover events has to answ
 
 ## Reflog and recovery (Phase 8)
 
-- Run `swift test --package-path macos/Packages/JitKit --filter 'Reflog|RecoveryJournalTests'` with
-  `JIT_APP_SUPPORT` pointing to a temporary directory. Core cases use real SHA-1/SHA-256 repositories,
+- Run `swift test --package-path macos/Packages/JitKit --filter 'Reflog|RecoveryJournalTests'`.
+  Core cases use real SHA-1/SHA-256 repositories,
   compare safety fingerprints, expire reflogs, drop older stashes and check cancellation process cleanup.
 - `ReflogFeatureTests` exercises a real window, lost-tip graph queries, branch recovery and stale-state
   refusal. `ReflogSnapshotTests` covers reflog/lost-commit/recovery-point lists in light/dark, plus opaque

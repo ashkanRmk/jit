@@ -88,8 +88,9 @@ Run from the repository root. Requires full Xcode 26+ selected and `brew install
 - Benchmarks against another app (e.g. installed from the DMG): `JIT_BENCH_APP=/Applications/Jit.app scripts/benchmarks/run-all.sh`
 - Credentials: remote Git always runs with `-c credential.helper=` + `jit-git-helper` (ADR-0016); never add another
   credential path. Test hook for sentinel scans: `ProcessRunner.spawnObserver`.
-- State: `JIT_APP_SUPPORT=<dir>` replaces `~/Library/Application Support/Jit` (tests, screenshots, benchmarks —
-  never run experiments against the real one)
+- State: `JIT_APP_SUPPORT=<dir>` replaces `~/Library/Application Support/Jit` (screenshots, benchmarks —
+  never run experiments against the real one). Tests and command-line tools never use the real one: without the
+  variable they get a temporary folder (`StoreLocation.applicationSupport()`)
 - Screenshots (real captures; needs Screen Recording): `scripts/testing/screenshot.sh <light|dark> <out.png>`
 - Debug launch args: `-JitOpen <path>` / env `JIT_OPEN` (all builds), `-JitAppearance light|dark`,
   `-JitShowGallery YES`, `-JitGallerySection <name>`, `-JitShowSettings general|profiles|accounts|network|git`, `-JitAccountsTab github|githubEnterprise|gitlab|gitlabSelfManaged`, `-JitShowRepositoryBrowser YES`,
