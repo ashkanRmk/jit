@@ -831,7 +831,7 @@ final class GraphViewController: NSViewController {
         for row in range {
             let rowView = tableView.rowView(atRow: row, makeIfNecessary: false) as? GraphRowView
             rowView?.isSearchMatch = isMatch(row)
-            rowView?.setTimeTag(timeTag(forRow: row), isFirstRow: row == 0)
+            rowView?.startsAgeGroup = startsAgeGroup(row)
         }
     }
 
@@ -845,6 +845,9 @@ final class GraphViewController: NSViewController {
         }
         return display.timeBucket
     }
+
+    /// The first row starts under the header, which ends with a hairline of its own.
+    private func startsAgeGroup(_ row: Int) -> Bool { row > 0 && timeTag(forRow: row) != nil }
 
     // MARK: - Branch of the line (hovered and selected rows)
 
@@ -1443,7 +1446,7 @@ extension GraphViewController: NSTableViewDataSource, NSTableViewDelegate {
         view.identifier = GraphTableView.rowIdentifier
         view.resetHover()
         view.isSearchMatch = isMatch(row)
-        view.setTimeTag(timeTag(forRow: row), isFirstRow: row == 0)
+        view.startsAgeGroup = startsAgeGroup(row)
         // VoiceOver reads the row as one element (design §3.8); the lane drawing is decorative.
         switch displayRow(row) {
         case .commit(let index): view.setAccessibilityLabel(cache.display(index)?.accessibilityLabel)
@@ -1512,6 +1515,7 @@ extension GraphViewController: NSTableViewDataSource, NSTableViewDelegate {
                 }
             case .commit(let index):
                 if let display = cache.display(index) { content.subject = display.subject }
+                content.timeTag = timeTag(forRow: row)
                 if let stash = snapshot.stashes[snapshot.row(index).oid] {
                     cell.toolTip = "\(stash.name) · \(DisplayText.sanitize(stash.subject))"
                 }

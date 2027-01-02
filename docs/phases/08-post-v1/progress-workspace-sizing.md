@@ -270,6 +270,9 @@ Written on macOS 27, where all of this passed. The CI runner has macOS 26 and a 
   the grid moved it off again. It takes its size from its cell now, which does not depend on the place, and no view is
   moved back and forth between the same two places more than a few times in a row. The sharpness check could not
   see this; it now also checks that every screen comes to rest at every zoom level.
+- **The age of a commit covered its author.** The tag ("7 hours ago") belonged to the row and sat on whatever column came
+  last. Since the columns fit the window that is the author, in a window of 1180 × 760 on nearly every row with a tag.
+  The message column draws it now, and a long message ends before it.
 - **CI runs that failed now and then** with lists 0.43, 0.13 or 0.03 px off. That is what the check's own scroll of
   7.3 pt leaves at 90, 125 and 110 %: these lists were not aligned yet, and 0.03 px was no rounding error. The main
   thread was held up for as long as 0.9 s at a time there, and the aligner needed it twice; it needs it once now. A

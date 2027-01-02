@@ -627,6 +627,32 @@ import Testing
         #expect(abs(scroll.contentView.bounds.minY - 120) < 8, "\(scroll.contentView.bounds.minY)")
     }
 
+    /// The age of a row ("7 hours ago") used to sit on whatever column came last, in a window of this size on the author's
+    /// name. Both rows are by the same author, and only the first one shows its age.
+    @Test func theAgeOfARowLeavesTheAuthorReadable() async throws {
+        let (stage, _) = try await stage(try GitSandbox(), size: NSSize(width: 1180, height: 760), commits: 5)
+        defer { stage.controller.close() }
+        let graph = try #require(stage.controller.activeGraph)
+        let table = graph.tableView
+        await SharpnessTests.settled { graph.loadedCount == 5 }
+        await zoom(stage, to: .percent100)
+        table.deselectAll(nil)
+        func author(_ row: Int) throws -> Data {
+            let rowView = try #require(table.rowView(atRow: row, makeIfNecessary: true))
+            let column = table.column(withIdentifier: GraphViewController.columnAuthor)
+            let cell = try #require(rowView.view(atColumn: column) as? NSView)
+            #expect(cell.frame.width >= GraphColumnLayout.Column.author.minWidth)
+            // Without the line across the row's top edge.
+            let area = NSRect(
+                x: cell.frame.minX, y: 1, width: cell.frame.width, height: rowView.bounds.height - 1)
+            let image = try #require(rowView.bitmapImageRepForCachingDisplay(in: area))
+            rowView.cacheDisplay(in: area, to: image)
+            return try #require(image.tiffRepresentation)
+        }
+        #expect(try author(2) == author(1), "two rows without an age differ: the comparison says nothing")
+        #expect(try author(0) == author(1))
+    }
+
     @Test func draggingAColumnTitlesEdgeChoosesItsWidth() async throws {
         let (stage, workbench) = try await stage(try GitSandbox(), size: NSSize(width: 1500, height: 920))
         defer { stage.controller.close() }

@@ -388,12 +388,14 @@ extension GraphCellView: @MainActor NSViewToolTipOwner {
     { nodeToolTip }
 }
 
-/// The subject (and WIP counts / footer), drawn in one view.
+/// The subject (and WIP counts / footer) and the row's age, drawn in one view.
 final class SubjectCellView: GraphDrawingCellView {
     struct Content {
         var subject = ""
         var style: TextStyle = .normal
         var dimmed = false
+        /// The age of this row and the ones below it ("7 hours ago"), set where it changes.
+        var timeTag: String?
     }
 
     enum TextStyle { case normal, wip(changedFiles: Int), footer }
@@ -417,6 +419,7 @@ final class SubjectCellView: GraphDrawingCellView {
     override func draw(_ dirtyRect: NSRect) {
         guard let style, let context = NSGraphicsContext.current?.cgContext else { return }
         let colors = style.colors
+        drawTimeTag()
         if content.dimmed { context.setAlpha(0.45) }
         let x: CGFloat = Space.s3
         let font: NSFont
@@ -437,11 +440,52 @@ final class SubjectCellView: GraphDrawingCellView {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: color, .paragraphStyle: paragraph,
         ]
-        let lineHeight = ceil(font.ascender - font.descender)
-        let width = max(0, bounds.width - x - Space.s2)
-        let textRect = NSRect(x: x, y: (bounds.height - lineHeight) / 2, width: width, height: lineHeight)
         (content.subject as NSString).draw(
-            with: textRect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+            with: textRect(font), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+    }
+
+    /// The message's line. It ends before the time tag, which is too tall to sit above it.
+    func textRect(_ font: NSFont) -> NSRect {
+        let lineHeight = ceil(font.ascender - font.descender)
+        let end = (timeTagFrame?.minX ?? bounds.width) - Space.s2
+        return NSRect(
+            x: Space.s3, y: (bounds.height - lineHeight) / 2, width: max(0, end - Space.s3), height: lineHeight)
+    }
+
+    private static let timeTagAttributes: [NSAttributedString.Key: Any] = [
+        .font: GraphTypography.timeTag, .foregroundColor: ColorToken.textSecondary.nsColor,
+    ]
+
+    /// Small and tight: the tag hangs from the row's top edge at the trailing end of the message column, so it never
+    /// covers the columns after it.
+    var timeTagFrame: NSRect? {
+        guard let text = content.timeTag else { return nil }
+        let font = GraphTypography.timeTag
+        let width = ceil((text as NSString).size(withAttributes: Self.timeTagAttributes).width) + 2 * Space.s3
+        return pixelAligned(
+            NSRect(
+                x: bounds.width - width - Space.s2, y: 0, width: width, height: ceil(font.ascender - font.descender)))
+    }
+
+    /// Decorative: the row's accessibility label carries the date.
+    private func drawTimeTag() {
+        guard let text = content.timeTag, let tag = timeTagFrame else { return }
+        let line = pixelAligned(Border.hairline)
+        let path = NSBezierPath(
+            roundedRect: tag.insetBy(dx: line / 2, dy: line / 2), xRadius: Radius.xs, yRadius: Radius.xs)
+        ColorToken.surfaceRaised.nsColor.setFill()
+        path.fill()
+        NSGraphicsContext.saveGraphicsState()
+        // The row's own hairline is the tag's top edge.
+        NSRect(x: 0, y: line, width: bounds.width, height: bounds.height).clip()
+        ColorToken.borderSubtle.nsColor.setStroke()
+        path.lineWidth = line
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+        let size = (text as NSString).size(withAttributes: Self.timeTagAttributes)
+        (text as NSString).draw(
+            at: NSPoint(x: tag.minX + Space.s3, y: tag.minY + (tag.height - ceil(size.height)) / 2),
+            withAttributes: Self.timeTagAttributes)
     }
 
     private func drawWIP(at x: CGFloat, changedFiles: Int, style: GraphStyle) {
@@ -1054,15 +1098,12 @@ final class GraphRowView: PixelAlignedTableRowView {
     var isSearchMatch = false {
         didSet { if oldValue != isSearchMatch { needsDisplay = true } }
     }
-    /// The age of this row and the ones below it ("7 hours ago"), shown where it changes: a small tag at the
-    /// row's trailing end under a hairline across its top edge.
-    func setTimeTag(_ text: String?, isFirstRow: Bool) {
-        // The first row starts under the header, which ends with a hairline of its own.
-        tagView.hasLine = !isFirstRow
-        if tagView.text != text { tagView.text = text }
+    /// A hairline across the row's top edge, where the age of the commits changes (`SubjectCellView` shows the age).
+    var startsAgeGroup = false {
+        didSet { if oldValue != startsAgeGroup { ageLine.isHidden = !startsAgeGroup } }
     }
     private let hoverLayer = CALayer()
-    private let tagView = TimeTagView()
+    private let ageLine = TopHairlineView()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1070,9 +1111,10 @@ final class GraphRowView: PixelAlignedTableRowView {
         layer?.addSublayer(hoverLayer)
         hoverLayer.opacity = 0
         // Its own layer, above the cells (which draw into the row's layer).
-        tagView.wantsLayer = true
-        tagView.layer?.zPosition = 1
-        addSubview(tagView)
+        ageLine.isHidden = true
+        ageLine.wantsLayer = true
+        ageLine.layer?.zPosition = 1
+        addSubview(ageLine)
         canDrawSubviewsIntoLayer = true
     }
 
@@ -1085,7 +1127,7 @@ final class GraphRowView: PixelAlignedTableRowView {
         CATransaction.setDisableActions(true)
         hoverLayer.frame = bounds
         CATransaction.commit()
-        tagView.frame = bounds
+        ageLine.frame = bounds
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -1136,25 +1178,12 @@ final class GraphRowView: PixelAlignedTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
 }
 
-/// A row's time tag: a hairline along the top edge and the age in a small opaque tag at the trailing end.
-/// Decorative (the row's accessibility label carries the date); lets every click through to the row.
-final class TimeTagView: NSView {
-    var text: String? {
-        didSet {
-            isHidden = text == nil
-            needsDisplay = true
-        }
-    }
-
-    var hasLine = true {
-        didSet { if oldValue != hasLine { needsDisplay = true } }
-    }
-
+/// A hairline along the top edge. Decorative; lets every click through to the row.
+private final class TopHairlineView: NSView {
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        isHidden = true
         setAccessibilityElement(false)
         layerContentsRedrawPolicy = .duringViewResize
     }
@@ -1171,32 +1200,7 @@ final class TimeTagView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let text else { return }
-        if hasLine {
-            ColorToken.borderSubtle.nsColor.setFill()
-            NSRect(x: 0, y: 0, width: bounds.width, height: pixelAligned(Border.hairline)).fill()
-        }
-        // Small and tight: the tag hangs from the row's top edge and must stay clear of the message's text.
-        let font = GraphTypography.timeTag
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font, .foregroundColor: ColorToken.textSecondary.nsColor,
-        ]
-        let size = (text as NSString).size(withAttributes: attributes)
-        let height = ceil(font.ascender - font.descender)
-        let tag = pixelAligned(
-            NSRect(
-                x: bounds.width - ceil(size.width) - 2 * Space.s3 - Space.s2, y: 0,
-                width: ceil(size.width) + 2 * Space.s3, height: height))
-        let line = pixelAligned(Border.hairline)
-        let path = NSBezierPath(
-            roundedRect: tag.insetBy(dx: line / 2, dy: line / 2), xRadius: Radius.xs, yRadius: Radius.xs)
-        ColorToken.surfaceRaised.nsColor.setFill()
-        path.fill()
-        ColorToken.borderSubtle.nsColor.setStroke()
-        path.lineWidth = line
-        path.stroke()
-        (text as NSString).draw(
-            at: NSPoint(x: tag.minX + Space.s3, y: tag.minY + (tag.height - ceil(size.height)) / 2),
-            withAttributes: attributes)
+        ColorToken.borderSubtle.nsColor.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: pixelAligned(Border.hairline)).fill()
     }
 }

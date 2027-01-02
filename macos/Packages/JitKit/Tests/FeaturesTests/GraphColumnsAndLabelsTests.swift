@@ -226,6 +226,28 @@ import Testing
         #expect(cell.content.labels == [tag])
     }
 
+    /// A long message ends before the row's age instead of running under it; a row without an age keeps its full width.
+    @MainActor @Test(arguments: [Density.compact, .comfortable])
+    func aMessageEndsBeforeTheAgeOfItsRow(_ density: Density) throws {
+        let style = GraphStyle(density: density)
+        _ = style.update(appearance: try #require(NSAppearance(named: .aqua)))
+        for width in [GraphColumnLayout.Column.subject.minWidth, 220, 700] {
+            let cell = SubjectCellView(frame: NSRect(x: 0, y: 0, width: width, height: style.metrics.rowHeight))
+            cell.style = style
+            cell.content = .init(subject: String(repeating: "A long message. ", count: 20))
+            #expect(cell.timeTagFrame == nil)
+            #expect(cell.textRect(style.subjectFont).maxX == width - Space.s2)
+            for age in ["yesterday", "in the last hour", "September 2026"] {
+                cell.content.timeTag = age
+                let tag = try #require(cell.timeTagFrame)
+                let text = cell.textRect(style.subjectFont)
+                #expect(text.maxX <= tag.minX, "\(age) at \(width)")
+                #expect(text.width > 40, "\(age) at \(width)")
+                #expect(cell.bounds.contains(tag), "\(age) at \(width)")
+            }
+        }
+    }
+
     @MainActor @Test func hoverViewShowsEveryLabelInFull() throws {
         let style = try Self.style()
         let table = NSTableView(frame: NSRect(x: 0, y: 0, width: 900, height: 200))

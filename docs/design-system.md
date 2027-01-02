@@ -227,9 +227,9 @@ pixels. Add new screens to it.
     actions are `status.success`, unstage and discard `status.danger`.
   - **Diff:** opening one closes the sidebar until it closes; word wrap; layout, whitespace and wrap buttons in
     its bar; Stage File / Unstage File.
-  - **Graph:** time tags at the row's trailing end where the time changes (Date column hidden by default); a
-    dimmed branch label for the hovered / selected commit's line; the graph column's width does not follow
-    the scroll position.
+  - **Graph:** time tags at the message column's trailing end where the time changes (Date column hidden by
+    default); a long message ends before the tag, and no other column is covered; a dimmed branch label for the
+    hovered / selected commit's line; the graph column's width does not follow the scroll position.
   - **Logotype:** `JitLogotype` (paths, `text.primary` + `accent.base`), on the new-tab page.
 - **0.0.4 round** ([P8.ux.3](phases/08-post-v1/specs/P8.ux.3-flat-bars-and-panel-restyle.md)) — wins over the
   0.0.3 list where they differ:
